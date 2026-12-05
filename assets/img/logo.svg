@@ -4,7 +4,7 @@
   <path d="M16 20l4-6M28 20l-4-6" stroke="#f97316" stroke-width="2.6" stroke-linecap="round"/>
   <circle cx="18" cy="26" r="1.5" fill="#ffffff"/>
   <circle cx="26" cy="26" r="1.5" fill="#ffffff"/>
-  <text x="50" y="30" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="21" font-weight="800" fill="currentColor">
+  <text x="50" y="30" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="21" font-weight="800" fill="#16a34a">
     Merca<tspan fill="#f97316">Fácil</tspan>
   </text>
 </svg>

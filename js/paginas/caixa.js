@@ -122,7 +122,7 @@
           });
           await MF.db.salvar("caixas", caixaAberto);
           MF.ui.fecharModal();
-          MF.ui.toast((isSang ? "Sangria" : "Suprimento") + " registrado!", "ok");
+          MF.ui.toast(isSang ? "Sangria registrada!" : "Suprimento registrado!", "ok");
           await MF.app.navegar();
         });
         MF.ui.abrirModal(isSang ? "Registrar Sangria" : "Registrar Suprimento", form);
