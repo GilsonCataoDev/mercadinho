@@ -63,6 +63,24 @@
         topVal.className = "pill " + (valCount > 0 ? "pill-danger" : "");
         topVal.textContent = "Validade: " + valCount;
       }
+
+      var topFiscal = document.getElementById("top-fiscal-status");
+      if (topFiscal && MF.fiscal) {
+        var st = await MF.fiscal.obterStatus();
+        if (!st.online) {
+          topFiscal.className = "pill pill-danger";
+          topFiscal.textContent = "NFC-e: Offline";
+        } else if (st.ambiente === "producao") {
+          topFiscal.className = "pill pill-ok";
+          topFiscal.textContent = "NFC-e: Produção";
+        } else if (st.ambiente === "homologacao") {
+          topFiscal.className = "pill pill-warn";
+          topFiscal.textContent = "NFC-e: Homologação";
+        } else {
+          topFiscal.className = "pill pill-warn";
+          topFiscal.textContent = "NFC-e: Simulação";
+        }
+      }
     } catch (err) {
       console.error("Erro ao atualizar cabeçalho:", err);
     }

@@ -53,4 +53,17 @@
     margin-top: 8px;
     font-size: 11px;
   }
+
+  .danfe-chave {
+    text-align: center;
+    font-size: 10px;
+    word-break: break-all;
+    margin: 4px 0;
+  }
+
+  .danfe-qr {
+    display: flex;
+    justify-content: center;
+    margin: 6px 0;
+  }
 }

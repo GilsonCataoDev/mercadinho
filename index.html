@@ -27,6 +27,7 @@
         <a class="nav-link" href="#caixa" data-route="caixa">Caixa Diário</a>
         <a class="nav-link" href="#fiado" data-route="fiado">Fiado</a>
         <a class="nav-link" href="#fornecedores" data-route="fornecedores">Fornecedores</a>
+        <a class="nav-link" href="#notas" data-route="notas">Notas Fiscais</a>
         <a class="nav-link" href="#relatorios" data-route="relatorios">Relatórios</a>
         <a class="nav-link" href="#config" data-route="config">Configurações</a>
       </nav>
@@ -37,6 +38,7 @@
         <div class="topbar-info">
           <h1 class="store-name" id="top-store-name">Mercadinho do Bairro</h1>
           <span class="pill" id="top-caixa-status">Caixa Fechado</span>
+          <a class="pill" id="top-fiscal-status" href="#notas">NFC-e: Verificando...</a>
         </div>
         <div class="topbar-alerts">
           <a class="pill" id="top-alerta-estoque" href="#estoque">Estoque baixo: 0</a>
@@ -56,6 +58,8 @@
   <section class="print-area" id="print-area" aria-hidden="true"></section>
 
   <script src="js/nucleo.js"></script>
+  <script src="js/qrcode.js"></script>
+  <script src="js/fiscal.js"></script>
   <script src="js/db.js"></script>
   <script src="js/ui.js"></script>
   <script src="js/paginas/pdv.js"></script>
@@ -64,6 +68,7 @@
   <script src="js/paginas/caixa.js"></script>
   <script src="js/paginas/fiado.js"></script>
   <script src="js/paginas/fornecedores.js"></script>
+  <script src="js/paginas/notas.js"></script>
   <script src="js/paginas/relatorios.js"></script>
   <script src="js/paginas/config.js"></script>
   <script src="js/app.js"></script>

@@ -127,6 +127,25 @@
       var inMin = el("input", { type: "number", step: "0.001", value: prod ? String(prod.estoqueMinimo) : "5" });
       var inVal = el("input", { type: "date", value: prod ? (prod.validade || "") : "" });
 
+      var inNcm = el("input", { type: "text", maxlength: "8", value: prod ? (prod.ncm || "") : "", placeholder: "8 dígitos (ex.: 10063021)" });
+      var inCfop = el("input", { type: "text", maxlength: "4", value: prod ? (prod.cfop || "5102") : "5102", placeholder: "5102 ou 5405" });
+      var selCsosn = el("select", {}, [
+        { v: "102", l: "102 - Tributada SN sem crédito" },
+        { v: "500", l: "500 - ICMS cobrado por ST" },
+        { v: "101", l: "101 - Tributada SN com crédito" },
+        { v: "103", l: "103 - Isenção ICMS faixa" },
+        { v: "300", l: "300 - Imune" },
+        { v: "400", l: "400 - Não tributada SN" },
+        { v: "900", l: "900 - Outros" }
+      ].map(function (o) {
+        return el("option", { value: o.v, text: o.l, selected: (prod && prod.csosn ? prod.csosn : "102") === o.v });
+      }));
+      var selOrigem = el("select", {}, [
+        el("option", { value: "0", text: "0 - Nacional", selected: !prod || (prod.origem || "0") === "0" }),
+        el("option", { value: "1", text: "1 - Estrangeira (import. direta)", selected: prod && prod.origem === "1" }),
+        el("option", { value: "2", text: "2 - Estrangeira (adq. mercado interno)", selected: prod && prod.origem === "2" })
+      ]);
+
       var optsForn = [el("option", { value: "", text: "(Nenhum)" })];
       fornecedores.forEach(function (f) {
         optsForn.push(el("option", {
@@ -170,6 +189,14 @@
         el("div", { class: "field" }, [el("label", { text: "Estoque mínimo" }), inMin]),
         el("div", { class: "field" }, [el("label", { text: "Validade" }), inVal])
       ]));
+      form.appendChild(el("div", { class: "grid-2" }, [
+        el("div", { class: "field" }, [el("label", { text: "NCM (8 dígitos p/ NFC-e)" }), inNcm]),
+        el("div", { class: "field" }, [el("label", { text: "CFOP (4 dígitos)" }), inCfop])
+      ]));
+      form.appendChild(el("div", { class: "grid-2" }, [
+        el("div", { class: "field" }, [el("label", { text: "CSOSN (Simples Nacional)" }), selCsosn]),
+        el("div", { class: "field" }, [el("label", { text: "Origem da Mercadoria" }), selOrigem])
+      ]));
       form.appendChild(el("div", { class: "field" }, [el("label", { text: "Fornecedor padrão" }), selForn]));
 
       form.appendChild(el("div", { style: "display:flex;justify-content:flex-end;gap:8px;margin-top:12px;" }, [
@@ -201,6 +228,17 @@
           }
         }
 
+        var ncmVal = inNcm.value.trim().replace(/\D/g, "");
+        var cfopVal = inCfop.value.trim().replace(/\D/g, "");
+        if (ncmVal && !nucleo.validarNCM(ncmVal)) {
+          MF.ui.toast("NCM inválido: informe exatamente 8 dígitos numéricos.", "danger");
+          return;
+        }
+        if (cfopVal && !nucleo.validarCFOP(cfopVal)) {
+          MF.ui.toast("CFOP inválido: informe 4 dígitos iniciando em 5 ou 6.", "danger");
+          return;
+        }
+
         var registro = {
           codigoBarras: cod,
           nome: nome,
@@ -211,6 +249,10 @@
           estoque: Number(inEst.value || 0),
           estoqueMinimo: Number(inMin.value || 0),
           validade: inVal.value || "",
+          ncm: ncmVal,
+          cfop: cfopVal || "5102",
+          csosn: selCsosn.value || "102",
+          origem: selOrigem.value || "0",
           fornecedorId: selForn.value ? Number(selForn.value) : null,
           ativo: true
         };

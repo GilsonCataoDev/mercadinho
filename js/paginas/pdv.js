@@ -37,6 +37,10 @@
     });
   }
 
+  function formatarChaveBlocos(chave) {
+    return String(chave || "").replace(/(.{4})/g, "$1 ").trim();
+  }
+
   async function montarCupom(venda) {
     var printArea = document.getElementById("print-area");
     if (!printArea) return;
@@ -56,11 +60,34 @@
       return '<div class="cupom-linha"><span>' + (FORMAS_LABEL[p.forma] || p.forma) + '</span><span>' + nucleo.formatarMoeda(p.valorCents) + '</span></div>';
     }).join("");
 
+    var nfce = venda.nfce || null;
+    var isAutorizada = nfce && nfce.status === "autorizada";
+    var rodapeFiscal = '<div class="cupom-aviso">NÃO É DOCUMENTO FISCAL</div>';
+
+    if (isAutorizada) {
+      var qrSvg = (MF.qrcode && nfce.qrcodeUrl) ? MF.qrcode.gerarSVG(nfce.qrcodeUrl, 136) : "";
+      var avisoAmb = nfce.ambiente !== "producao"
+        ? '<div class="cupom-aviso">AMBIENTE DE HOMOLOGAÇÃO - SEM VALOR FISCAL</div>'
+        : "";
+      rodapeFiscal =
+        '<div class="cupom-centro"><strong>NFC-e nº ' + (nfce.numero || "-") + ' Série ' + (nfce.serie || 1) + '</strong></div>' +
+        '<div class="cupom-centro">Protocolo: ' + (nfce.protocolo || "-") + '</div>' +
+        avisoAmb +
+        '<div class="danfe-chave">' + formatarChaveBlocos(nfce.chave) + '</div>' +
+        (qrSvg ? '<div class="danfe-qr">' + qrSvg + '</div>' : '') +
+        (venda.cpfNota ? '<div class="cupom-centro">Consumidor CPF: ' + venda.cpfNota + '</div>' : '<div class="cupom-centro">Consumidor não identificado</div>');
+    } else if (nfce && nfce.status === "pendente_contingencia") {
+      rodapeFiscal = '<div class="cupom-aviso">CONTINGÊNCIA OFFLINE — PENDENTE DE TRANSMISSÃO</div>';
+    } else if (nfce && nfce.status === "cancelada") {
+      rodapeFiscal = '<div class="cupom-aviso">NFC-e CANCELADA</div>';
+    }
+
     printArea.innerHTML =
       '<div class="cupom-centro"><strong>' + (loja.nome || "Mercadinho do Bairro") + '</strong></div>' +
       (loja.endereco ? '<div class="cupom-centro">' + loja.endereco + '</div>' : '') +
-      (loja.cnpj ? '<div class="cupom-centro">CNPJ: ' + loja.cnpj + '</div>' : '') +
+      (loja.cnpj ? '<div class="cupom-centro">CNPJ: ' + loja.cnpj + (loja.inscricaoEstadual ? ' | IE: ' + loja.inscricaoEstadual : '') + '</div>' : '') +
       (loja.telefone ? '<div class="cupom-centro">Tel: ' + loja.telefone + '</div>' : '') +
+      (isAutorizada ? '<div class="cupom-centro" style="font-size:10px;">DOCUMENTO AUXILIAR DA NOTA FISCAL DE CONSUMIDOR ELETRÔNICA</div>' : '') +
       '<div class="cupom-sep"></div>' +
       '<div class="cupom-linha"><span>Venda #' + (venda.id || "-") + '</span><span>' + MF.ui.formatarDataHora(venda.data) + '</span></div>' +
       '<div class="cupom-sep"></div>' +
@@ -73,30 +100,39 @@
       linhasPag +
       (venda.trocoCents > 0 ? '<div class="cupom-linha"><strong>Troco</strong><strong>' + nucleo.formatarMoeda(venda.trocoCents) + '</strong></div>' : '') +
       '<div class="cupom-sep"></div>' +
-      '<div class="cupom-aviso">NÃO É DOCUMENTO FISCAL</div>';
+      rodapeFiscal;
   }
 
   function abrirModalCupom(venda) {
     var el = MF.ui.el;
     var printArea = document.getElementById("print-area");
     var preview = el("div", {
-      style: "font-family:Consolas,monospace;font-size:13px;background:var(--surface-alt);padding:12px;border-radius:8px;margin-bottom:12px;",
+      style: "font-family:Consolas,monospace;font-size:12px;background:#ffffff;color:#000000;padding:12px;border-radius:8px;margin-bottom:12px;border:1px solid var(--border);",
       html: printArea ? printArea.innerHTML : ""
     });
-    var btnImprimir = el("button", { class: "btn btn-primary", type: "button", text: "Imprimir Cupom (80mm)" });
+    var btnImprimir = el("button", { class: "btn btn-primary", type: "button", text: "Imprimir Cupom / DANFE (80mm)" });
     btnImprimir.addEventListener("click", function () { window.print(); });
-    var btnFechar = el("button", { class: "btn", type: "button", text: "Nova Venda" });
+    var btnFechar = el("button", { class: "btn", type: "button", text: "Fechar" });
     btnFechar.addEventListener("click", function () {
       MF.ui.fecharModal();
       var inp = document.getElementById("pdv-codigo");
       if (inp) inp.focus();
     });
 
-    MF.ui.abrirModal("Cupom da Venda #" + venda.id, el("div", {}, [
+    var titulo = (venda.nfce && venda.nfce.status === "autorizada")
+      ? "DANFE NFC-e — Venda #" + venda.id
+      : "Cupom da Venda #" + venda.id;
+
+    MF.ui.abrirModal(titulo, el("div", {}, [
       preview,
       el("div", { style: "display:flex;gap:8px;justify-content:flex-end;" }, [btnImprimir, btnFechar])
     ]));
   }
+
+  MF.fiscalUI = {
+    montarCupom: montarCupom,
+    abrirModalCupom: abrirModalCupom
+  };
 
   async function render(container) {
     registrarAtalhosGlobais();
@@ -372,12 +408,21 @@
       inBusca.focus();
     }
 
-    function abrirModalPagamento() {
+    async function abrirModalPagamento() {
       var tot = obterTotais();
+      var loja = (await MF.db.getConfig("loja")) || { nome: "Mercadinho do Bairro", emitirNFCePadrao: true };
       var linhasPag = [{ forma: "dinheiro", valorStr: (tot.totalCents / 100).toFixed(2).replace(".", ",") }];
       var clienteSelecionadoId = "";
 
       var wrapLinhas = el("div", {});
+      var inpCpf = el("input", { type: "text", id: "pdv-cpf-nota", placeholder: "000.000.000-00 (opcional)" });
+      var chkNfce = el("input", {
+        type: "checkbox",
+        id: "pdv-emitir-nfce",
+        style: "width:auto;min-height:auto;",
+        checked: loja.emitirNFCePadrao !== false
+      });
+
       var clienteWrap = el("div", { class: "field", style: "margin-top:10px;", hidden: true });
       var selCliente = el("select", { id: "pdv-fiado-cliente" }, [
         el("option", { value: "", text: "Selecione o cliente..." })
@@ -492,6 +537,12 @@
           }
         }
 
+        var cpfLimpo = inpCpf.value.replace(/\D/g, "");
+        if (cpfLimpo && !nucleo.validarCPF(cpfLimpo)) {
+          MF.ui.toast("CPF informado na nota é inválido.", "danger");
+          return;
+        }
+
         var vendaObj = {
           caixaId: caixaAberto.id,
           data: new Date().toISOString(),
@@ -502,17 +553,35 @@
           pagamentos: pags,
           trocoCents: valid.trocoCents,
           clienteId: cliIdNum,
+          cpfNota: cpfLimpo,
+          nfce: null,
           status: "concluida"
         };
 
         var vendaId = await MF.db.registrarVenda(vendaObj);
         vendaObj.id = vendaId;
 
+        if (chkNfce.checked && MF.fiscal) {
+          btnConfirmar.disabled = true;
+          btnConfirmar.textContent = "Emitindo NFC-e...";
+          var resNfce = await MF.fiscal.emitirVenda(vendaObj, loja, produtos);
+          vendaObj.nfce = resNfce;
+          await MF.db.salvar("vendas", vendaObj);
+          if (resNfce.status === "autorizada") {
+            MF.ui.toast("Venda #" + vendaId + " e NFC-e #" + resNfce.numero + " autorizadas!", "ok");
+          } else if (resNfce.status === "pendente_contingencia") {
+            MF.ui.toast("Venda #" + vendaId + " salva em contingência offline (transmita em Notas Fiscais).", "warn");
+          } else {
+            MF.ui.toast("Venda #" + vendaId + " salva, mas NFC-e rejeitada: " + resNfce.mensagemSefaz, "danger");
+          }
+        } else {
+          MF.ui.toast("Venda #" + vendaId + " concluída!", "ok");
+        }
+
         carrinho = [];
         descontoState = { tipo: "valor", valorInput: "" };
         await montarCupom(vendaObj);
         abrirModalCupom(vendaObj);
-        MF.ui.toast("Venda #" + vendaId + " concluída!", "ok");
 
         produtos = await MF.db.listarAtivos("produtos");
         clientes = await MF.db.listar("clientes");
@@ -529,6 +598,11 @@
         wrapLinhas,
         btnAddForma,
         clienteWrap,
+        el("div", { class: "field", style: "margin-top:10px;" }, [el("label", { text: "CPF na Nota (opcional)" }), inpCpf]),
+        el("label", { style: "display:flex;align-items:center;gap:8px;margin-bottom:8px;cursor:pointer;font-weight:600;" }, [
+          chkNfce,
+          "Emitir NFC-e (Nota Fiscal ao Consumidor)"
+        ]),
         statusPagEl,
         btnConfirmar
       ]));
@@ -557,7 +631,26 @@
           disabled: v.status === "cancelada"
         });
         btnCanc.addEventListener("click", async function () {
-          if (!confirm("Cancelar a venda #" + v.id + "? Os itens voltarão para o estoque.")) return;
+          if (v.nfce && v.nfce.status === "autorizada") {
+            var just = prompt("Esta venda possui NFC-e autorizada. Informe a justificativa de cancelamento (15 a 255 caracteres):", "Erro de digitação no atendimento ao cliente");
+            if (just === null) return;
+            just = just.trim();
+            if (just.length < 15 || just.length > 255) {
+              MF.ui.toast("Justificativa deve ter entre 15 e 255 caracteres.", "danger");
+              return;
+            }
+            var resCanc = await MF.fiscal.cancelarNota(v, just);
+            if (!resCanc.ok) {
+              MF.ui.toast(resCanc.erro, "danger");
+              return;
+            }
+            v.nfce.status = "cancelada";
+            v.nfce.justificativaCancelamento = just;
+            v.nfce.protocoloCancelamento = resCanc.protocoloCancelamento;
+            await MF.db.salvar("vendas", v);
+          } else {
+            if (!confirm("Cancelar a venda #" + v.id + "? Os itens voltarão para o estoque.")) return;
+          }
           await MF.db.cancelarVenda(v.id);
           MF.ui.toast("Venda #" + v.id + " cancelada e estoque estornado.", "warn");
           await MF.app.navegar();

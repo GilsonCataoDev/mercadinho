@@ -243,6 +243,135 @@
     };
   }
 
+  var CSOSN_VALIDOS = ["101", "102", "103", "300", "400", "500", "900"];
+
+  function validarNCM(ncm) {
+    return /^\d{8}$/.test(String(ncm || "").trim());
+  }
+
+  function validarCFOP(cfop) {
+    return /^[56]\d{3}$/.test(String(cfop || "").trim());
+  }
+
+  function validarCSOSN(csosn) {
+    return CSOSN_VALIDOS.indexOf(String(csosn || "").trim()) !== -1;
+  }
+
+  function validarCPF(cpf) {
+    var s = String(cpf || "").replace(/\D/g, "");
+    if (!/^\d{11}$/.test(s)) return false;
+    if (/^(\d)\1{10}$/.test(s)) return false;
+    var soma = 0;
+    for (var i = 0; i < 9; i++) soma += Number(s[i]) * (10 - i);
+    var resto = (soma * 10) % 11;
+    if (resto === 10) resto = 0;
+    if (resto !== Number(s[9])) return false;
+
+    soma = 0;
+    for (var j = 0; j < 10; j++) soma += Number(s[j]) * (11 - j);
+    resto = (soma * 10) % 11;
+    if (resto === 10) resto = 0;
+    return resto === Number(s[10]);
+  }
+
+  function calcularDigitoChaveNFe(chave43) {
+    var s = String(chave43 || "").replace(/\D/g, "");
+    if (s.length !== 43) return "";
+    var soma = 0;
+    var peso = 2;
+    for (var i = s.length - 1; i >= 0; i--) {
+      soma += Number(s[i]) * peso;
+      peso = peso === 9 ? 2 : peso + 1;
+    }
+    var resto = soma % 11;
+    return (resto === 0 || resto === 1) ? "0" : String(11 - resto);
+  }
+
+  function formatarDecimal(valor, casas) {
+    return (Number(valor) || 0).toFixed(casas);
+  }
+
+  function montarPayloadFocusNFCe(venda, loja, produtosMap) {
+    var mapaFormas = {
+      dinheiro: "01",
+      credito: "03",
+      debito: "04",
+      fiado: "05",
+      pix: "17"
+    };
+
+    var cnpjLimpo = String((loja && loja.cnpj) || "").replace(/\D/g, "");
+    var ieLimpa = String((loja && loja.inscricaoEstadual) || "").replace(/\D/g, "");
+    var itensOrig = Array.isArray(venda && venda.itens) ? venda.itens : [];
+    var subtotalCents = Math.max(0, Math.round(Number(venda && venda.subtotalCents) || calcularSubtotal(itensOrig)));
+    var descontoTotal = Math.max(0, Math.min(subtotalCents, Math.round(Number(venda && venda.descontoCents) || 0)));
+
+    var descontoDistribuido = 0;
+    var items = itensOrig.map(function (it, idx) {
+      var prod = (produtosMap && produtosMap[it.produtoId]) || {};
+      var qtd = Number(it.qtd) || 0;
+      var precoCents = Math.round(Number(it.precoCents) || 0);
+      var brutoCents = Math.round(qtd * precoCents);
+      var descItem = 0;
+      if (descontoTotal > 0 && subtotalCents > 0) {
+        if (idx === itensOrig.length - 1) {
+          descItem = descontoTotal - descontoDistribuido;
+        } else {
+          descItem = Math.round((brutoCents * descontoTotal) / subtotalCents);
+          descontoDistribuido += descItem;
+        }
+      }
+
+      var itemObj = {
+        numero_item: idx + 1,
+        codigo_produto: String(it.produtoId || idx + 1),
+        descricao: String(it.nome || "PRODUTO").slice(0, 120),
+        ncm: String(it.ncm || prod.ncm || ""),
+        cfop: String(it.cfop || prod.cfop || "5102"),
+        unidade_comercial: String(it.unidade || "un").toUpperCase(),
+        quantidade_comercial: formatarDecimal(qtd, it.unidade === "kg" ? 3 : 2),
+        valor_unitario_comercial: formatarDecimal(precoCents / 100, 2),
+        valor_bruto: formatarDecimal(brutoCents / 100, 2),
+        icms_origem: String(it.origem || prod.origem || "0"),
+        icms_situacao_tributaria: String(it.csosn || prod.csosn || "102")
+      };
+      if (descItem > 0) {
+        itemObj.valor_desconto = formatarDecimal(descItem / 100, 2);
+      }
+      return itemObj;
+    });
+
+    var formas = (Array.isArray(venda && venda.pagamentos) ? venda.pagamentos : []).map(function (p) {
+      return {
+        forma_pagamento: mapaFormas[p.forma] || "99",
+        valor_pagamento: formatarDecimal((Number(p.valorCents) || 0) / 100, 2)
+      };
+    });
+
+    var payload = {
+      cnpj_emitente: cnpjLimpo,
+      inscricao_estadual_emitente: ieLimpa,
+      data_emissao: (venda && venda.data) || new Date().toISOString(),
+      modalidade_frete: "9",
+      local_destino: "1",
+      presenca_comprador: "1",
+      natureza_operacao: "VENDA AO CONSUMIDOR",
+      items: items,
+      formas_pagamento: formas
+    };
+
+    if (venda && venda.trocoCents > 0) {
+      payload.valor_troco = formatarDecimal(venda.trocoCents / 100, 2);
+    }
+
+    var cpfLimpo = String((venda && venda.cpfNota) || "").replace(/\D/g, "");
+    if (cpfLimpo && validarCPF(cpfLimpo)) {
+      payload.cpf_destinatario = cpfLimpo;
+    }
+
+    return payload;
+  }
+
   MF.nucleo = {
     formatarMoeda: formatarMoeda,
     parseMoeda: parseMoeda,
@@ -253,6 +382,12 @@
     esperadoCaixa: esperadoCaixa,
     statusValidade: statusValidade,
     estoqueBaixo: estoqueBaixo,
-    agregarRelatorio: agregarRelatorio
+    agregarRelatorio: agregarRelatorio,
+    validarNCM: validarNCM,
+    validarCFOP: validarCFOP,
+    validarCSOSN: validarCSOSN,
+    validarCPF: validarCPF,
+    calcularDigitoChaveNFe: calcularDigitoChaveNFe,
+    montarPayloadFocusNFCe: montarPayloadFocusNFCe
   };
 })(typeof globalThis !== "undefined" ? globalThis : window);
