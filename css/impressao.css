@@ -1,0 +1,56 @@
+@page {
+  size: 80mm auto;
+  margin: 0;
+}
+
+@media print {
+  body {
+    background: #ffffff !important;
+    color: #000000 !important;
+    margin: 0;
+    padding: 0;
+  }
+
+  .app-shell,
+  .modal-backdrop,
+  .toast-stack {
+    display: none !important;
+  }
+
+  .print-area {
+    display: block !important;
+    width: 76mm;
+    margin: 0 auto;
+    padding: 3mm 2mm;
+    font-family: "Courier New", Consolas, monospace;
+    font-size: 11px;
+    line-height: 1.3;
+    color: #000000;
+  }
+
+  .cupom-centro {
+    text-align: center;
+  }
+
+  .cupom-sep {
+    border-top: 1px dashed #000000;
+    margin: 5px 0;
+  }
+
+  .cupom-linha {
+    display: flex;
+    justify-content: space-between;
+    gap: 6px;
+  }
+
+  .cupom-item {
+    margin-bottom: 3px;
+  }
+
+  .cupom-aviso {
+    text-align: center;
+    font-weight: 700;
+    margin-top: 8px;
+    font-size: 11px;
+  }
+}
