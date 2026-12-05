@@ -1,0 +1,317 @@
+(function () {
+  "use strict";
+
+  var MF = window.MF = window.MF || {};
+  var DB_NAME = "mercafacil";
+  var DB_VERSION = 1;
+  var dbInstance = null;
+
+  function abrir() {
+    if (dbInstance) return Promise.resolve(dbInstance);
+    return new Promise(function (resolve, reject) {
+      var req = indexedDB.open(DB_NAME, DB_VERSION);
+
+      req.onupgradeneeded = function (e) {
+        var db = e.target.result;
+        if (!db.objectStoreNames.contains("produtos")) {
+          var prod = db.createObjectStore("produtos", { keyPath: "id", autoIncrement: true });
+          prod.createIndex("codigoBarras", "codigoBarras", { unique: false });
+          prod.createIndex("nome", "nome", { unique: false });
+        }
+        if (!db.objectStoreNames.contains("clientes")) {
+          db.createObjectStore("clientes", { keyPath: "id", autoIncrement: true });
+        }
+        if (!db.objectStoreNames.contains("fiadoMovs")) {
+          var fm = db.createObjectStore("fiadoMovs", { keyPath: "id", autoIncrement: true });
+          fm.createIndex("clienteId", "clienteId", { unique: false });
+        }
+        if (!db.objectStoreNames.contains("fornecedores")) {
+          db.createObjectStore("fornecedores", { keyPath: "id", autoIncrement: true });
+        }
+        if (!db.objectStoreNames.contains("entradas")) {
+          db.createObjectStore("entradas", { keyPath: "id", autoIncrement: true });
+        }
+        if (!db.objectStoreNames.contains("vendas")) {
+          var vd = db.createObjectStore("vendas", { keyPath: "id", autoIncrement: true });
+          vd.createIndex("data", "data", { unique: false });
+          vd.createIndex("caixaId", "caixaId", { unique: false });
+        }
+        if (!db.objectStoreNames.contains("caixas")) {
+          db.createObjectStore("caixas", { keyPath: "id", autoIncrement: true });
+        }
+        if (!db.objectStoreNames.contains("config")) {
+          db.createObjectStore("config", { keyPath: "chave" });
+        }
+      };
+
+      req.onsuccess = function (e) {
+        dbInstance = e.target.result;
+        resolve(dbInstance);
+      };
+      req.onerror = function (e) {
+        reject(e.target.error);
+      };
+    });
+  }
+
+  function reqToPromise(req) {
+    return new Promise(function (resolve, reject) {
+      req.onsuccess = function () { resolve(req.result); };
+      req.onerror = function () { reject(req.error); };
+    });
+  }
+
+  async function listar(storeName) {
+    var db = await abrir();
+    var tx = db.transaction(storeName, "readonly");
+    return reqToPromise(tx.objectStore(storeName).getAll());
+  }
+
+  async function listarAtivos(storeName) {
+    var todos = await listar(storeName);
+    return todos.filter(function (item) { return item.ativo !== false; });
+  }
+
+  async function obter(storeName, id) {
+    var db = await abrir();
+    var tx = db.transaction(storeName, "readonly");
+    return reqToPromise(tx.objectStore(storeName).get(id));
+  }
+
+  async function salvar(storeName, obj) {
+    var db = await abrir();
+    var tx = db.transaction(storeName, "readwrite");
+    return reqToPromise(tx.objectStore(storeName).put(obj));
+  }
+
+  async function adicionar(storeName, obj) {
+    var db = await abrir();
+    var tx = db.transaction(storeName, "readwrite");
+    return reqToPromise(tx.objectStore(storeName).add(obj));
+  }
+
+  async function getConfig(chave) {
+    var reg = await obter("config", chave);
+    return reg ? reg.valor : null;
+  }
+
+  async function setConfig(chave, valor) {
+    return salvar("config", { chave: chave, valor: valor });
+  }
+
+  async function getCaixaAberto() {
+    var caixas = await listar("caixas");
+    return caixas.find(function (c) { return c.status === "aberto"; }) || null;
+  }
+
+  async function listarVendasDoCaixa(caixaId) {
+    var db = await abrir();
+    var tx = db.transaction("vendas", "readonly");
+    var idx = tx.objectStore("vendas").index("caixaId");
+    return reqToPromise(idx.getAll(caixaId));
+  }
+
+  async function listarMovsCliente(clienteId) {
+    var db = await abrir();
+    var tx = db.transaction("fiadoMovs", "readonly");
+    var idx = tx.objectStore("fiadoMovs").index("clienteId");
+    return reqToPromise(idx.getAll(clienteId));
+  }
+
+  async function registrarVenda(vendaObj) {
+    var db = await abrir();
+    return new Promise(function (resolve, reject) {
+      var stores = ["vendas", "produtos", "clientes", "fiadoMovs"];
+      var tx = db.transaction(stores, "readwrite");
+
+      var vendasStore = tx.objectStore("vendas");
+      var prodStore = tx.objectStore("produtos");
+      var cliStore = tx.objectStore("clientes");
+      var movStore = tx.objectStore("fiadoMovs");
+
+      var vendaReq = vendasStore.add(vendaObj);
+      vendaReq.onsuccess = function (ev) {
+        var vendaId = ev.target.result;
+
+        vendaObj.itens.forEach(function (it) {
+          var pReq = prodStore.get(it.produtoId);
+          pReq.onsuccess = function () {
+            var p = pReq.result;
+            if (p) {
+              p.estoque = Number((Number(p.estoque || 0) - Number(it.qtd || 0)).toFixed(3));
+              prodStore.put(p);
+            }
+          };
+        });
+
+        var totalFiado = 0;
+        vendaObj.pagamentos.forEach(function (pg) {
+          if (pg.forma === "fiado") totalFiado += pg.valorCents;
+        });
+
+        if (totalFiado > 0 && vendaObj.clienteId) {
+          var cReq = cliStore.get(vendaObj.clienteId);
+          cReq.onsuccess = function () {
+            var cli = cReq.result;
+            if (cli) {
+              cli.saldoDevedorCents = (cli.saldoDevedorCents || 0) + totalFiado;
+              cliStore.put(cli);
+              movStore.add({
+                clienteId: cli.id,
+                tipo: "compra",
+                valorCents: totalFiado,
+                vendaId: vendaId,
+                data: vendaObj.data,
+                obs: "Venda #" + vendaId
+              });
+            }
+          };
+        }
+
+        tx.oncomplete = function () { resolve(vendaId); };
+      };
+
+      tx.onerror = function () { reject(tx.error); };
+      tx.onabort = function () { reject(tx.error || new Error("Transação abortada")); };
+    });
+  }
+
+  async function cancelarVenda(vendaId) {
+    var db = await abrir();
+    return new Promise(function (resolve, reject) {
+      var stores = ["vendas", "produtos", "clientes", "fiadoMovs"];
+      var tx = db.transaction(stores, "readwrite");
+      var vendasStore = tx.objectStore("vendas");
+      var prodStore = tx.objectStore("produtos");
+      var cliStore = tx.objectStore("clientes");
+      var movStore = tx.objectStore("fiadoMovs");
+
+      var vReq = vendasStore.get(vendaId);
+      vReq.onsuccess = function () {
+        var v = vReq.result;
+        if (!v || v.status === "cancelada") {
+          reject(new Error("Venda não encontrada ou já cancelada."));
+          return;
+        }
+        v.status = "cancelada";
+        v.canceladaEm = new Date().toISOString();
+        vendasStore.put(v);
+
+        v.itens.forEach(function (it) {
+          var pReq = prodStore.get(it.produtoId);
+          pReq.onsuccess = function () {
+            var p = pReq.result;
+            if (p) {
+              p.estoque = Number((Number(p.estoque || 0) + Number(it.qtd || 0)).toFixed(3));
+              prodStore.put(p);
+            }
+          };
+        });
+
+        var totalFiado = 0;
+        (v.pagamentos || []).forEach(function (pg) {
+          if (pg.forma === "fiado") totalFiado += pg.valorCents;
+        });
+
+        if (totalFiado > 0 && v.clienteId) {
+          var cReq = cliStore.get(v.clienteId);
+          cReq.onsuccess = function () {
+            var cli = cReq.result;
+            if (cli) {
+              cli.saldoDevedorCents = Math.max(0, (cli.saldoDevedorCents || 0) - totalFiado);
+              cliStore.put(cli);
+              movStore.add({
+                clienteId: cli.id,
+                tipo: "estorno",
+                valorCents: totalFiado,
+                vendaId: v.id,
+                data: new Date().toISOString(),
+                obs: "Estorno do cancelamento da venda #" + v.id
+              });
+            }
+          };
+        }
+      };
+
+      tx.oncomplete = function () { resolve(true); };
+      tx.onerror = function () { reject(tx.error); };
+    });
+  }
+
+  async function registrarEntrada(entradaObj) {
+    var db = await abrir();
+    return new Promise(function (resolve, reject) {
+      var tx = db.transaction(["entradas", "produtos"], "readwrite");
+      var entStore = tx.objectStore("entradas");
+      var prodStore = tx.objectStore("produtos");
+
+      var req = entStore.add(entradaObj);
+      req.onsuccess = function (ev) {
+        var entradaId = ev.target.result;
+        entradaObj.itens.forEach(function (it) {
+          var pReq = prodStore.get(it.produtoId);
+          pReq.onsuccess = function () {
+            var p = pReq.result;
+            if (p) {
+              p.estoque = Number((Number(p.estoque || 0) + Number(it.qtd || 0)).toFixed(3));
+              p.precoCustoCents = it.custoCents;
+              if (entradaObj.fornecedorId) p.fornecedorId = entradaObj.fornecedorId;
+              prodStore.put(p);
+            }
+          };
+        });
+        tx.oncomplete = function () { resolve(entradaId); };
+      };
+      tx.onerror = function () { reject(tx.error); };
+    });
+  }
+
+  async function registrarPagamentoFiado(clienteId, valorCents, obs) {
+    var db = await abrir();
+    return new Promise(function (resolve, reject) {
+      var tx = db.transaction(["clientes", "fiadoMovs"], "readwrite");
+      var cliStore = tx.objectStore("clientes");
+      var movStore = tx.objectStore("fiadoMovs");
+
+      var cReq = cliStore.get(clienteId);
+      cReq.onsuccess = function () {
+        var cli = cReq.result;
+        if (!cli) {
+          reject(new Error("Cliente não encontrado."));
+          return;
+        }
+        cli.saldoDevedorCents = Math.max(0, (cli.saldoDevedorCents || 0) - valorCents);
+        cliStore.put(cli);
+        movStore.add({
+          clienteId: clienteId,
+          tipo: "pagamento",
+          valorCents: valorCents,
+          vendaId: null,
+          data: new Date().toISOString(),
+          obs: obs || "Pagamento de fiado"
+        });
+      };
+
+      tx.oncomplete = function () { resolve(true); };
+      tx.onerror = function () { reject(tx.error); };
+    });
+  }
+
+  MF.db = {
+    abrir: abrir,
+    listar: listar,
+    listarAtivos: listarAtivos,
+    obter: obter,
+    salvar: salvar,
+    adicionar: adicionar,
+    getConfig: getConfig,
+    setConfig: setConfig,
+    getCaixaAberto: getCaixaAberto,
+    listarVendasDoCaixa: listarVendasDoCaixa,
+    listarMovsCliente: listarMovsCliente,
+    registrarVenda: registrarVenda,
+    cancelarVenda: cancelarVenda,
+    registrarEntrada: registrarEntrada,
+    registrarPagamentoFiado: registrarPagamentoFiado
+  };
+})();
