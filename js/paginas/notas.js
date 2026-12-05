@@ -173,6 +173,7 @@
               return;
             }
             v.nfce.status = "cancelada";
+            v.nfce.mensagemSefaz = resC.mensagemSefaz || "Cancelada";
             v.nfce.justificativaCancelamento = just;
             v.nfce.protocoloCancelamento = resC.protocoloCancelamento;
             await MF.db.salvar("vendas", v);
@@ -196,7 +197,7 @@
               ? el("div", { class: "muted", text: n.mensagemSefaz })
               : null
           ]),
-          el("td", { style: "font-family:Consolas,monospace;font-size:0.78rem;", text: n && n.chave ? n.chave : "-" }),
+          el("td", { style: "font-family:Consolas,monospace;font-size:0.78rem;word-break:break-all;min-width:190px;max-width:240px;", text: n && n.chave ? n.chave : "-" }),
           el("td", {}, [el("div", { style: "display:flex;gap:6px;flex-wrap:wrap;" }, acoes)])
         ]));
       });

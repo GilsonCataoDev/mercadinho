@@ -645,6 +645,7 @@
               return;
             }
             v.nfce.status = "cancelada";
+            v.nfce.mensagemSefaz = resCanc.mensagemSefaz || "Cancelada";
             v.nfce.justificativaCancelamento = just;
             v.nfce.protocoloCancelamento = resCanc.protocoloCancelamento;
             await MF.db.salvar("vendas", v);
