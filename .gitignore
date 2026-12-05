@@ -1,0 +1,6 @@
+.env
+.env.*
+*.pem
+id_rsa*
+node_modules/
+*.log
