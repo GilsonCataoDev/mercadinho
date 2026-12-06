@@ -1,10 +1,19 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 48" width="180" height="48" role="img" aria-label="MercaFácil">
-  <rect x="2" y="4" width="40" height="40" rx="10" fill="#16a34a"/>
-  <path d="M11 20h22l-2.4 13a2 2 0 0 1-2 1.6H15.4a2 2 0 0 1-2-1.6L11 20z" fill="none" stroke="#ffffff" stroke-width="2.4" stroke-linejoin="round"/>
-  <path d="M16 20l4-6M28 20l-4-6" stroke="#f97316" stroke-width="2.6" stroke-linecap="round"/>
-  <circle cx="18" cy="26" r="1.5" fill="#ffffff"/>
-  <circle cx="26" cy="26" r="1.5" fill="#ffffff"/>
-  <text x="50" y="30" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="21" font-weight="800" fill="#16a34a">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 220 52" width="220" height="52" role="img" aria-label="MercaFácil — PDV, Estoque e NFC-e">
+  <defs>
+    <linearGradient id="mf-logo-bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#16a34a"/>
+      <stop offset="100%" stop-color="#15803d"/>
+    </linearGradient>
+  </defs>
+  <rect x="2" y="4" width="44" height="44" rx="12" fill="url(#mf-logo-bg)"/>
+  <path d="M12 22.5h24l-2.6 13.5a2.6 2.6 0 0 1-2.5 2H17.1a2.6 2.6 0 0 1-2.5-2L12 22.5z" fill="rgba(255,255,255,0.14)" stroke="#ffffff" stroke-width="2.4" stroke-linejoin="round"/>
+  <path d="M17.5 22.5l4-6.5M30.5 22.5l-4-6.5" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round"/>
+  <path d="M19 27.5v6M24 27.5v6M29 27.5v6" stroke="#ffffff" stroke-width="2" stroke-linecap="round" opacity="0.9"/>
+  <circle cx="37.5" cy="13.5" r="5" fill="#f97316" stroke="#ffffff" stroke-width="1.8"/>
+  <text x="56" y="29" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="22" font-weight="800" letter-spacing="-0.4" fill="#15803d">
     Merca<tspan fill="#f97316">Fácil</tspan>
+  </text>
+  <text x="57" y="43" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="9.5" font-weight="700" letter-spacing="1.2" fill="#64748b">
+    PDV • ESTOQUE • NFC-e
   </text>
 </svg>

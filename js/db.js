@@ -406,6 +406,52 @@
     };
   }
 
+  var STORES_TODAS = ["produtos", "clientes", "fiadoMovs", "fornecedores", "entradas", "vendas", "caixas", "config"];
+
+  async function exportarBackup() {
+    var dados = {};
+    for (var i = 0; i < STORES_TODAS.length; i++) {
+      var nome = STORES_TODAS[i];
+      dados[nome] = await listar(nome);
+    }
+    return {
+      sistema: "MercaFacil",
+      versao: 1,
+      exportadoEm: new Date().toISOString(),
+      dados: dados
+    };
+  }
+
+  async function restaurarBackup(payload) {
+    var valid = MF.nucleo && MF.nucleo.validarBackupDados
+      ? MF.nucleo.validarBackupDados(payload)
+      : { valido: Boolean(payload && payload.sistema === "MercaFacil" && payload.dados) };
+    if (!valid.valido) {
+      throw new Error(valid.erro || "Backup inválido.");
+    }
+    var db = await abrir();
+    return new Promise(function (resolve, reject) {
+      var tx = db.transaction(STORES_TODAS, "readwrite");
+      STORES_TODAS.forEach(function (nomeStore) {
+        var st = tx.objectStore(nomeStore);
+        st.clear();
+        var lista = Array.isArray(payload.dados[nomeStore]) ? payload.dados[nomeStore] : [];
+        lista.forEach(function (item) {
+          st.put(item);
+        });
+      });
+      tx.oncomplete = function () {
+        resolve(valid.resumo || {});
+      };
+      tx.onerror = function () {
+        reject(tx.error || new Error("Erro ao restaurar backup no IndexedDB."));
+      };
+      tx.onabort = function () {
+        reject(tx.error || new Error("Transação de restauração abortada."));
+      };
+    });
+  }
+
   MF.db = {
     abrir: abrir,
     listar: listar,
@@ -422,6 +468,8 @@
     cancelarVenda: cancelarVenda,
     registrarEntrada: registrarEntrada,
     registrarPagamentoFiado: registrarPagamentoFiado,
-    importarNFeConfirmada: importarNFeConfirmada
+    importarNFeConfirmada: importarNFeConfirmada,
+    exportarBackup: exportarBackup,
+    restaurarBackup: restaurarBackup
   };
 })();

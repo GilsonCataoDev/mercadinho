@@ -13,13 +13,22 @@
     return { cls: "badge", txt: nfce.status || "-" };
   }
 
+  function abreviarChave(chave) {
+    if (!chave) return "-";
+    var s = String(chave);
+    if (s.length <= 22) return s;
+    return s.slice(0, 10) + "..." + s.slice(-8);
+  }
+
   async function render(container) {
     var el = MF.ui.el;
+    var ic = MF.ui.icone;
     var nucleo = MF.nucleo;
     var vendas = await MF.db.listar("vendas");
     var produtos = await MF.db.listar("produtos");
     var loja = (await MF.db.getConfig("loja")) || { nome: "Mercadinho do Bairro" };
     var statusSvc = MF.fiscal ? await MF.fiscal.obterStatus() : { online: false, ambiente: "offline" };
+    var filtroStatus = "todas";
 
     var comNotaOuValidas = vendas.filter(function (v) {
       return v.nfce || v.status !== "cancelada";
@@ -34,49 +43,56 @@
       class: "btn btn-primary",
       id: "btn-transmitir-contingencia",
       type: "button",
-      disabled: contingencias.length === 0,
-      text: "Transmitir Pendentes (" + contingencias.length + ")"
-    });
+      disabled: contingencias.length === 0
+    }, [ic("upload"), "Transmitir Pendentes (" + contingencias.length + ")"]);
 
     var btnCsvFiscal = el("button", {
       class: "btn",
       id: "btn-csv-fiscal",
-      type: "button",
-      text: "Exportar Relatório Fiscal CSV"
-    });
+      type: "button"
+    }, [ic("download"), "Exportar CSV Fiscal"]);
 
     container.appendChild(el("div", { class: "page-header" }, [
-      el("h2", { text: "Notas Fiscais (NFC-e)" }),
+      el("div", { class: "page-title-wrap" }, [
+        el("h2", {}, [ic("notas"), "Notas Fiscais (NFC-e)"]),
+        el("p", { class: "page-subtitle", text: "Monitoramento de emissão, contingência offline, DANFE 80 mm e XMLs" })
+      ]),
       el("div", { style: "display:flex;gap:8px;flex-wrap:wrap;" }, [btnTransmitir, btnCsvFiscal])
     ]));
 
     container.appendChild(el("div", { class: "grid-4", style: "margin-bottom:16px;" }, [
-      el("div", { class: "stat-box" }, [
-        el("div", { class: "stat-label", text: "Autorizadas" }),
+      el("div", { class: "stat-box stat-ok" }, [
+        el("div", { class: "stat-label" }, ["Autorizadas", ic("check", { class: "icon-sm" })]),
         el("div", { class: "stat-value text-ok", text: String(autorizadas.length) })
       ]),
-      el("div", { class: "stat-box" }, [
-        el("div", { class: "stat-label", text: "Contingência Pendente" }),
+      el("div", { class: "stat-box stat-warn" }, [
+        el("div", { class: "stat-label" }, ["Contingência Pendente", ic("alert", { class: "icon-sm" })]),
         el("div", { class: "stat-value text-warn", text: String(contingencias.length) })
       ]),
-      el("div", { class: "stat-box" }, [
-        el("div", { class: "stat-label", text: "Rejeitadas" }),
+      el("div", { class: "stat-box stat-danger" }, [
+        el("div", { class: "stat-label" }, ["Rejeitadas", ic("close", { class: "icon-sm" })]),
         el("div", { class: "stat-value text-danger", text: String(rejeitadas.length) })
       ]),
-      el("div", { class: "stat-box" }, [
-        el("div", { class: "stat-label", text: "Canceladas" }),
+      el("div", { class: "stat-box stat-info" }, [
+        el("div", { class: "stat-label" }, ["Canceladas", ic("trash", { class: "icon-sm" })]),
         el("div", { class: "stat-value", text: String(canceladas.length) })
       ])
     ]));
 
-    container.appendChild(el("div", { class: "card" }, [
-      el("strong", { text: "Serviço Fiscal Local: " }),
-      el("span", {
-        class: statusSvc.online ? "text-ok" : "text-danger",
-        text: statusSvc.online
-          ? ("Conectado (" + statusSvc.provedor + " — modo " + statusSvc.ambiente + ")")
-          : "Desconectado — inicie via scripts/servir.ps1 para emitir ou cancelar notas."
-      })
+    container.appendChild(el("div", { class: "card", style: "display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;" }, [
+      el("div", {}, [
+        el("strong", { text: "Serviço Fiscal Local: " }),
+        el("span", {
+          class: statusSvc.online ? "text-ok" : "text-danger",
+          text: statusSvc.online
+            ? ("Conectado (" + statusSvc.provedor + " — modo " + statusSvc.ambiente + ")")
+            : "Desconectado — inicie via scripts/servir.ps1 para emitir ou cancelar notas."
+        })
+      ]),
+      el("span", { class: "pill " + (statusSvc.online ? "pill-ok" : "pill-danger") }, [
+        el("span", { class: "status-dot", "aria-hidden": "true" }),
+        statusSvc.online ? ("Online • " + statusSvc.ambiente) : "Offline"
+      ])
     ]));
 
     btnTransmitir.addEventListener("click", async function () {
@@ -114,12 +130,54 @@
       );
     });
 
+    var filtrosWrap = el("div", { class: "segmented" });
     var tabelaCard = el("div", { class: "card table-wrap" });
-    if (!comNotaOuValidas.length) {
-      tabelaCard.appendChild(el("p", { class: "muted", text: "Nenhuma venda ou nota fiscal registrada ainda." }));
-    } else {
+
+    var abas = [
+      { id: "todas", label: "Todas (" + comNotaOuValidas.length + ")" },
+      { id: "autorizada", label: "Autorizadas (" + autorizadas.length + ")" },
+      { id: "pendente_contingencia", label: "Contingência (" + contingencias.length + ")" },
+      { id: "rejeitada", label: "Rejeitadas (" + rejeitadas.length + ")" },
+      { id: "cancelada", label: "Canceladas (" + canceladas.length + ")" }
+    ];
+
+    function desenharAbas() {
+      filtrosWrap.innerHTML = "";
+      abas.forEach(function (a) {
+        var b = el("button", {
+          type: "button",
+          class: "btn btn-sm " + (filtroStatus === a.id ? "btn-primary" : ""),
+          text: a.label
+        });
+        b.addEventListener("click", function () {
+          filtroStatus = a.id;
+          desenharAbas();
+          desenharTabela();
+        });
+        filtrosWrap.appendChild(b);
+      });
+    }
+
+    function desenharTabela() {
+      tabelaCard.innerHTML = "";
+      var filtradas = comNotaOuValidas.filter(function (v) {
+        if (filtroStatus === "todas") return true;
+        return v.nfce && v.nfce.status === filtroStatus;
+      });
+
+      if (!filtradas.length) {
+        tabelaCard.appendChild(MF.ui.estadoVazio({
+          icone: "notas",
+          titulo: comNotaOuValidas.length ? "Nenhuma nota com este status" : "Nenhuma venda ou nota fiscal registrada",
+          texto: comNotaOuValidas.length
+            ? "Selecione outra aba para ver os documentos emitidos."
+            : "As NFC-e geradas no PDV ficarão disponíveis aqui para emissão, DANFE e XML."
+        }));
+        return;
+      }
+
       var tbody = el("tbody", {});
-      comNotaOuValidas.forEach(function (v) {
+      filtradas.forEach(function (v) {
         var n = v.nfce;
         var st = badgeStatusNfce(n);
         var acoes = [];
@@ -127,9 +185,8 @@
         if (!n || n.status === "pendente_contingencia" || n.status === "rejeitada") {
           var btnEmitir = el("button", {
             class: "btn btn-sm btn-primary",
-            type: "button",
-            text: n ? "Reenviar NFC-e" : "Emitir NFC-e"
-          });
+            type: "button"
+          }, [ic("upload", { class: "icon-sm" }), n ? "Reenviar NFC-e" : "Emitir NFC-e"]);
           btnEmitir.addEventListener("click", async function () {
             var res = await MF.fiscal.emitirVenda(v, loja, produtos);
             v.nfce = res;
@@ -141,7 +198,10 @@
         }
 
         if (n && n.status === "autorizada") {
-          var btnDanfe = el("button", { class: "btn btn-sm", type: "button", text: "DANFE" });
+          var btnDanfe = el("button", { class: "btn btn-sm", type: "button" }, [
+            ic("printer", { class: "icon-sm" }),
+            "DANFE"
+          ]);
           btnDanfe.addEventListener("click", async function () {
             if (MF.fiscalUI) {
               await MF.fiscalUI.montarCupom(v);
@@ -153,9 +213,8 @@
           var linkXml = el("a", {
             class: "btn btn-sm",
             href: MF.fiscal.urlXml(n.ref),
-            download: n.ref + ".xml",
-            text: "XML"
-          });
+            download: n.ref + ".xml"
+          }, [ic("download", { class: "icon-sm" }), "XML"]);
           acoes.push(linkXml);
 
           var btnCanc = el("button", { class: "btn btn-sm btn-danger", type: "button", text: "Cancelar NFC-e" });
@@ -187,17 +246,21 @@
         }
 
         tbody.appendChild(el("tr", {}, [
-          el("td", { text: "#" + v.id }),
-          el("td", { text: n && n.numero ? (n.numero + " / " + (n.serie || 1)) : "-" }),
+          el("td", { class: "mono", text: "#" + v.id }),
+          el("td", { class: "num", text: n && n.numero ? (n.numero + " / " + (n.serie || 1)) : "-" }),
           el("td", { text: MF.ui.formatarDataHora(v.data) }),
-          el("td", { text: nucleo.formatarMoeda(v.totalCents) }),
+          el("td", { class: "num", style: "font-weight:700;", text: nucleo.formatarMoeda(v.totalCents) }),
           el("td", {}, [
             el("span", { class: st.cls, text: st.txt }),
             n && n.mensagemSefaz && n.status !== "autorizada"
-              ? el("div", { class: "muted", text: n.mensagemSefaz })
+              ? el("div", { class: "muted", style: "font-size:0.78rem;margin-top:3px;", text: n.mensagemSefaz })
               : null
           ]),
-          el("td", { style: "font-family:Consolas,monospace;font-size:0.78rem;word-break:break-all;min-width:190px;max-width:240px;", text: n && n.chave ? n.chave : "-" }),
+          el("td", {
+            class: "mono",
+            title: n && n.chave ? n.chave : "",
+            text: abreviarChave(n && n.chave)
+          }),
           el("td", {}, [el("div", { style: "display:flex;gap:6px;flex-wrap:wrap;" }, acoes)])
         ]));
       });
@@ -218,7 +281,10 @@
       ]));
     }
 
+    container.appendChild(filtrosWrap);
     container.appendChild(tabelaCard);
+    desenharAbas();
+    desenharTabela();
   }
 
   MF.paginas.notas = { render: render };

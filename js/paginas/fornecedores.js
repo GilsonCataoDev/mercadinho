@@ -6,10 +6,15 @@
 
   async function render(container) {
     var el = MF.ui.el;
+    var ic = MF.ui.icone;
     var nucleo = MF.nucleo;
     var fornecedores = await MF.db.listar("fornecedores");
     var produtos = await MF.db.listarAtivos("produtos");
     var entradas = await MF.db.listar("entradas");
+
+    var totalComprasCents = entradas.reduce(function (acc, en) {
+      return acc + (en.totalCents || 0);
+    }, 0);
 
     var inpXml = el("input", {
       type: "file",
@@ -19,19 +24,40 @@
     });
 
     container.appendChild(el("div", { class: "page-header" }, [
-      el("h2", { text: "Fornecedores e Entrada de Mercadorias" }),
+      el("div", { class: "page-title-wrap" }, [
+        el("h2", {}, [ic("fornecedores"), "Fornecedores e Entrada de Mercadorias"]),
+        el("p", { class: "page-subtitle", text: "Cadastro automático por CNPJ e importação em lote de XML da NF-e" })
+      ]),
       el("div", { style: "display:flex;gap:8px;flex-wrap:wrap;" }, [
-        el("button", { class: "btn", id: "btn-novo-fornecedor", type: "button", text: "+ Novo Fornecedor" }),
-        el("button", { class: "btn btn-primary", id: "btn-nova-entrada", type: "button", text: "+ Nova Entrada" }),
-        el("button", { class: "btn btn-accent", id: "btn-importar-xml", type: "button", text: "Importar XML (NF-e)" }),
+        el("button", { class: "btn", id: "btn-novo-fornecedor", type: "button" }, [ic("plus"), "Novo Fornecedor"]),
+        el("button", { class: "btn btn-primary", id: "btn-nova-entrada", type: "button" }, [ic("plus"), "Nova Entrada"]),
+        el("button", { class: "btn btn-accent", id: "btn-importar-xml", type: "button" }, [ic("upload"), "Importar XML (NF-e)"]),
         inpXml
+      ])
+    ]));
+
+    container.appendChild(el("div", { class: "grid-3", style: "margin-bottom:16px;" }, [
+      el("div", { class: "stat-box stat-info" }, [
+        el("div", { class: "stat-label" }, ["Fornecedores Cadastrados", ic("fornecedores", { class: "icon-sm" })]),
+        el("div", { class: "stat-value", text: String(fornecedores.length) })
+      ]),
+      el("div", { class: "stat-box stat-ok" }, [
+        el("div", { class: "stat-label" }, ["Notas / Entradas Lançadas", ic("notas", { class: "icon-sm" })]),
+        el("div", { class: "stat-value", text: String(entradas.length) })
+      ]),
+      el("div", { class: "stat-box stat-accent" }, [
+        el("div", { class: "stat-label" }, ["Volume Total em Entradas", ic("relatorios", { class: "icon-sm" })]),
+        el("div", { class: "stat-value", text: nucleo.formatarMoeda(totalComprasCents) })
       ])
     ]));
 
     function abrirFormFornecedor(forn) {
       var editando = Boolean(forn && forn.id);
       var inCnpj = el("input", { type: "text", id: "forn-cnpj", value: forn ? (forn.cnpj || "") : "", placeholder: "00.000.000/0001-00" });
-      var btnBuscarCnpj = el("button", { class: "btn btn-sm", id: "btn-buscar-cnpj-forn", type: "button", style: "white-space:nowrap;min-height:42px;", text: "Buscar CNPJ" });
+      var btnBuscarCnpj = el("button", { class: "btn btn-sm btn-accent", id: "btn-buscar-cnpj-forn", type: "button", style: "white-space:nowrap;min-height:42px;" }, [
+        ic("sparkles", { class: "icon-sm" }),
+        "Buscar CNPJ"
+      ]);
       var statusCnpj = el("div", { id: "status-busca-cnpj-forn", class: "muted", style: "font-size:0.8rem;margin-top:4px;" });
 
       var inNome = el("input", { type: "text", required: true, value: forn ? forn.nome : "" });
@@ -55,7 +81,9 @@
 
         var res = await MF.fiscal.buscarCNPJ(limpo);
         btnBuscarCnpj.disabled = false;
-        btnBuscarCnpj.textContent = "Buscar CNPJ";
+        btnBuscarCnpj.innerHTML = "";
+        btnBuscarCnpj.appendChild(ic("sparkles", { class: "icon-sm" }));
+        btnBuscarCnpj.appendChild(document.createTextNode("Buscar CNPJ"));
 
         if (!res.encontrado || !res.empresa) {
           statusCnpj.className = "text-warn";
@@ -98,7 +126,10 @@
           el("div", { class: "field" }, [el("label", { text: "Contato / Vendedor" }), inContato])
         ]),
         el("div", { class: "field" }, [el("label", { text: "Endereço" }), inEnd]),
-        el("button", { class: "btn btn-primary", type: "submit", text: editando ? "Salvar" : "Cadastrar Fornecedor" })
+        el("button", { class: "btn btn-primary", type: "submit" }, [
+          ic("check"),
+          editando ? "Salvar alterações" : "Cadastrar Fornecedor"
+        ])
       ]);
 
       form.addEventListener("submit", async function (e) {
@@ -152,7 +183,7 @@
       ];
 
       var itensWrap = el("div", {});
-      var totalLabel = el("p", { style: "font-weight:700;" });
+      var totalLabel = el("p", { class: "num", style: "font-weight:800;font-size:1.05rem;" });
 
       function calcularTotal() {
         var tot = 0;
@@ -196,7 +227,9 @@
             calcularTotal();
           });
 
-          var btnDel = el("button", { class: "btn btn-sm btn-danger", type: "button", text: "X" });
+          var btnDel = el("button", { class: "btn btn-sm btn-danger", type: "button", title: "Remover linha" }, [
+            ic("trash", { class: "icon-sm" })
+          ]);
           btnDel.addEventListener("click", function () {
             if (itensEntrada.length > 1) {
               itensEntrada.splice(idx, 1);
@@ -211,7 +244,10 @@
         calcularTotal();
       }
 
-      var btnMaisItem = el("button", { class: "btn btn-sm", type: "button", text: "+ Adicionar Item" });
+      var btnMaisItem = el("button", { class: "btn btn-sm", type: "button" }, [
+        ic("plus", { class: "icon-sm" }),
+        "Adicionar Item"
+      ]);
       btnMaisItem.addEventListener("click", function () {
         itensEntrada.push({
           produtoId: produtos[0].id,
@@ -228,7 +264,7 @@
         ]),
         el("div", { class: "field" }, [el("label", { text: "Produtos (Produto / Qtd / Novo Custo Unit.)" }), itensWrap, btnMaisItem]),
         totalLabel,
-        el("button", { class: "btn btn-primary", type: "submit", text: "Confirmar Entrada e Atualizar Estoque" })
+        el("button", { class: "btn btn-primary", type: "submit" }, [ic("check"), "Confirmar Entrada e Atualizar Estoque"])
       ]);
 
       form.addEventListener("submit", async function (e) {
@@ -267,21 +303,34 @@
       MF.ui.abrirModal("Nova Entrada de Mercadoria", form);
     }
 
-    var cardForn = el("div", { class: "card table-wrap" }, [el("h3", { text: "Fornecedores Cadastrados" })]);
+    var cardForn = el("div", { class: "card table-wrap" }, [
+      el("div", { class: "card-head" }, [
+        el("h3", {}, [ic("fornecedores"), "Fornecedores Cadastrados"]),
+        el("span", { class: "badge", text: fornecedores.length + " ativo(s)" })
+      ])
+    ]);
     if (!fornecedores.length) {
-      cardForn.appendChild(el("p", { class: "muted", text: "Nenhum fornecedor cadastrado." }));
+      cardForn.appendChild(MF.ui.estadoVazio({
+        compacto: true,
+        icone: "fornecedores",
+        titulo: "Nenhum fornecedor cadastrado",
+        texto: "Cadastre digitando apenas o CNPJ ou importe um XML de NF-e para criar automaticamente."
+      }));
     } else {
       var tbodyF = el("tbody", {});
       fornecedores.forEach(function (f) {
-        var btnEd = el("button", { class: "btn btn-sm", type: "button", text: "Editar" });
+        var btnEd = el("button", { class: "btn btn-sm", type: "button" }, [
+          ic("edit", { class: "icon-sm" }),
+          "Editar"
+        ]);
         btnEd.addEventListener("click", function () { abrirFormFornecedor(f); });
         tbodyF.appendChild(el("tr", {}, [
           el("td", {}, [
             el("strong", { text: f.nome }),
             f.endereco ? el("div", { class: "muted", text: f.endereco }) : null
           ]),
-          el("td", { text: f.cnpj || "-" }),
-          el("td", { text: f.telefone || "-" }),
+          el("td", { class: "mono", text: f.cnpj || "-" }),
+          el("td", { class: "num", text: f.telefone || "-" }),
           el("td", { text: f.contato || "-" }),
           el("td", {}, [btnEd])
         ]));
@@ -289,7 +338,7 @@
       cardForn.appendChild(el("table", {}, [
         el("thead", {}, [
           el("tr", {}, [
-            el("th", { text: "Nome" }),
+            el("th", { text: "Nome / Endereço" }),
             el("th", { text: "CNPJ" }),
             el("th", { text: "Telefone" }),
             el("th", { text: "Contato" }),
@@ -300,20 +349,36 @@
       ]));
     }
 
-    var cardEnt = el("div", { class: "card table-wrap" }, [el("h3", { text: "Histórico de Entradas" })]);
+    var cardEnt = el("div", { class: "card table-wrap" }, [
+      el("div", { class: "card-head" }, [
+        el("h3", {}, [ic("notas"), "Histórico de Entradas"]),
+        el("span", { class: "badge", text: entradas.length + " lançamento(s)" })
+      ])
+    ]);
     if (!entradas.length) {
-      cardEnt.appendChild(el("p", { class: "muted", text: "Nenhuma entrada registrada ainda." }));
+      cardEnt.appendChild(MF.ui.estadoVazio({
+        compacto: true,
+        icone: "upload",
+        titulo: "Nenhuma entrada registrada ainda",
+        texto: "Lance uma entrada manual ou importe o arquivo .xml da nota fiscal da distribuidora."
+      }));
     } else {
       var tbodyE = el("tbody", {});
       entradas.slice().reverse().forEach(function (en) {
         var forn = fornecedores.find(function (f) { return f.id === en.fornecedorId; });
+        var origemBadge = en.origem === "xml"
+          ? el("span", { class: "badge badge-info", style: "margin-left:6px;", text: "XML NF-e" })
+          : null;
         tbodyE.appendChild(el("tr", {}, [
-          el("td", { text: "#" + en.id }),
+          el("td", { class: "mono", text: "#" + en.id }),
           el("td", { text: MF.ui.formatarDataHora(en.data) }),
-          el("td", { text: forn ? forn.nome : "Não informado" }),
-          el("td", { text: en.numeroNota || "-" }),
-          el("td", { text: String((en.itens || []).length) + " item(ns)" }),
-          el("td", { text: nucleo.formatarMoeda(en.totalCents) })
+          el("td", {}, [
+            el("span", { text: forn ? forn.nome : "Não informado" }),
+            origemBadge
+          ]),
+          el("td", { class: "mono", text: en.numeroNota || "-" }),
+          el("td", { class: "num", text: String((en.itens || []).length) + " item(ns)" }),
+          el("td", { class: "num", style: "font-weight:700;", text: nucleo.formatarMoeda(en.totalCents) })
         ]));
       });
       cardEnt.appendChild(el("table", {}, [
@@ -321,7 +386,7 @@
           el("tr", {}, [
             el("th", { text: "ID" }),
             el("th", { text: "Data" }),
-            el("th", { text: "Fornecedor" }),
+            el("th", { text: "Fornecedor / Origem" }),
             el("th", { text: "Nota" }),
             el("th", { text: "Itens" }),
             el("th", { text: "Total" })
@@ -429,14 +494,14 @@
           function atualizarCelulaCusto() {
             var c = calcularLinha(row);
             infoEntradaEl.innerHTML = "";
-            infoEntradaEl.appendChild(el("div", {}, [
+            infoEntradaEl.appendChild(el("div", { class: "num" }, [
               el("strong", { text: "+" + c.qtdFinal + " " + row.orig.unidadeSugerida }),
               " | Custo: ",
               el("strong", { text: nucleo.formatarMoeda(c.custoUnitCents) })
             ]));
             if (c.prodExist && c.prodExist.precoCustoCents > 0 && c.custoUnitCents > c.prodExist.precoCustoCents) {
               infoEntradaEl.appendChild(el("div", {
-                class: "text-warn",
+                class: "text-warn num",
                 style: "font-size:0.78rem;",
                 text: "Custo subiu (era " + nucleo.formatarMoeda(c.prodExist.precoCustoCents) + ")"
               }));
@@ -484,9 +549,9 @@
             ]),
             el("td", {}, [
               inNomeItem,
-              el("div", { class: "muted", style: "font-size:0.76rem;margin-top:3px;", text: (row.orig.codigoBarras || "SEM GTIN") + " | NCM " + (row.orig.ncm || "-") + " | " + row.orig.cfopSaida + "/" + row.orig.csosnSaida + (row.orig.temST ? " (ST)" : "") })
+              el("div", { class: "muted mono", style: "font-size:0.75rem;margin-top:3px;", text: (row.orig.codigoBarras || "SEM GTIN") + " | NCM " + (row.orig.ncm || "-") + " | " + row.orig.cfopSaida + "/" + row.orig.csosnSaida + (row.orig.temST ? " (ST)" : "") })
             ]),
-            el("td", { text: row.orig.qtdXml + " " + row.orig.unidadeXml + " (" + nucleo.formatarMoeda(row.orig.valorTotalItemCents) + ")" }),
+            el("td", { class: "num", text: row.orig.qtdXml + " " + row.orig.unidadeXml + " (" + nucleo.formatarMoeda(row.orig.valorTotalItemCents) + ")" }),
             el("td", {}, [inFator]),
             el("td", {}, [infoEntradaEl]),
             el("td", {}, [inVenda])
@@ -509,9 +574,11 @@
       var btnConfirmarXml = el("button", {
         class: "btn btn-primary",
         id: "btn-confirmar-xml",
-        type: "button",
-        text: "Confirmar Importação (" + linhas.length + " itens)"
-      });
+        type: "button"
+      }, [
+        ic("check"),
+        "Confirmar Importação (" + linhas.length + " itens)"
+      ]);
 
       btnConfirmarXml.addEventListener("click", async function () {
         var itensConfirmados = [];
@@ -565,12 +632,14 @@
           await MF.app.navegar();
         } catch (err) {
           btnConfirmarXml.disabled = false;
-          btnConfirmarXml.textContent = "Confirmar Importação (" + linhas.length + " itens)";
+          btnConfirmarXml.innerHTML = "";
+          btnConfirmarXml.appendChild(ic("check"));
+          btnConfirmarXml.appendChild(document.createTextNode("Confirmar Importação (" + linhas.length + " itens)"));
           MF.ui.toast(err.message || "Erro ao importar NF-e.", "danger");
         }
       });
 
-      var resumoTopo = el("div", { class: "card", style: "background:var(--surface-alt);margin-bottom:12px;" }, [
+      var resumoTopo = el("div", { class: "card-subtle", style: "margin-bottom:12px;" }, [
         el("div", { style: "display:flex;justify-content:space-between;flex-wrap:wrap;gap:10px;align-items:center;" }, [
           el("div", {}, [
             el("div", {}, [
@@ -578,7 +647,7 @@
               " ",
               el("span", { class: "badge " + (fornExist ? "badge-warn" : "badge-ok"), text: fornExist ? "Já cadastrado" : "Novo fornecedor" })
             ]),
-            el("div", { class: "muted", text: "CNPJ: " + (fornXml.cnpj || "-") + " | NF-e nº " + (nota.numero || "-") + " Série " + (nota.serie || "1") + " | Total: " + nucleo.formatarMoeda(nota.totalCents) })
+            el("div", { class: "muted num", text: "CNPJ: " + (fornXml.cnpj || "-") + " | NF-e nº " + (nota.numero || "-") + " Série " + (nota.serie || "1") + " | Total: " + nucleo.formatarMoeda(nota.totalCents) })
           ]),
           el("div", { style: "display:flex;gap:8px;align-items:center;" }, [
             el("span", { class: "muted", text: "Margem novos (%):" }),

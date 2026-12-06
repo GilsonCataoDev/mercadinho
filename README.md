@@ -76,9 +76,9 @@ COSMOS_TOKEN=seu_token_bluesoft_cosmos_opcional
 ## Atalhos de Teclado no PDV
 
 - `F2`: abrir busca rápida de produto por nome ou código
-- `F4`: focar no campo de recebimento / pagamento
-- `F8`: finalizar a venda atual
-- `Esc`: fechar modais ou limpar campo ativo
+- `F4`: abrir janela para finalizar a venda atual
+- `F8`: remover o último item adicionado ao carrinho
+- `Esc`: fechar modais abertos
 
 ---
 
@@ -94,4 +94,4 @@ COSMOS_TOKEN=seu_token_bluesoft_cosmos_opcional
 
 Todos os dados operacionais do mercadinho (produtos, estoque, vendas, caixa, clientes de fiado, fornecedores e notas fiscais) ficam salvos localmente no **IndexedDB** do navegador usado no caixa. Limpar os dados do navegador ou trocar de computador apaga a base local caso não exista cópia de segurança.
 
-Utilize regularmente a aba **Backup** (ou **Configurações > Backup**) para exportar o arquivo JSON completo e salvá-lo em nuvem ou pendrive.
+Utilize regularmente a seção **Configurações > Backup e Restauração de Segurança (.json)** para exportar o arquivo JSON completo e salvá-lo em nuvem ou pendrive (e restaurá-lo quando precisar).

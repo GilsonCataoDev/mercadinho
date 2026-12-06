@@ -3,10 +3,22 @@
 
   var MF = window.MF = window.MF || {};
   var TEMA_KEY = "mercafacil_tema";
+  var SIDEBAR_KEY = "mercafacil_sidebar";
+
+  function atualizarBotaoTema(tema) {
+    var btn = document.getElementById("btn-tema");
+    if (!btn) return;
+    btn.innerHTML = "";
+    if (MF.ui && MF.ui.icone) {
+      btn.appendChild(MF.ui.icone(tema === "dark" ? "moon" : "sun", { class: "icon-sm" }));
+    }
+    btn.appendChild(document.createTextNode(tema === "dark" ? "Escuro" : "Claro"));
+  }
 
   function aplicarTema(tema) {
     document.documentElement.setAttribute("data-theme", tema);
     try { localStorage.setItem(TEMA_KEY, tema); } catch (_) {}
+    atualizarBotaoTema(tema);
   }
 
   function iniciarTema() {
@@ -23,6 +35,56 @@
     }
   }
 
+  function aplicarSidebar(colapsada) {
+    var shell = document.getElementById("app-shell");
+    var btn = document.getElementById("btn-toggle-sidebar");
+    if (shell) shell.classList.toggle("sidebar-collapsed", Boolean(colapsada));
+    if (btn) btn.setAttribute("aria-expanded", colapsada ? "false" : "true");
+    try { localStorage.setItem(SIDEBAR_KEY, colapsada ? "collapsed" : "expanded"); } catch (_) {}
+  }
+
+  function iniciarSidebar() {
+    var salvo = "expanded";
+    try { salvo = localStorage.getItem(SIDEBAR_KEY) || "expanded"; } catch (_) {}
+    aplicarSidebar(salvo === "collapsed");
+
+    var btn = document.getElementById("btn-toggle-sidebar");
+    if (btn) {
+      btn.addEventListener("click", function () {
+        var shell = document.getElementById("app-shell");
+        var atual = shell && shell.classList.contains("sidebar-collapsed");
+        aplicarSidebar(!atual);
+      });
+    }
+  }
+
+  function definirPill(elNode, cls, texto) {
+    if (!elNode) return;
+    elNode.className = "pill" + (cls ? (" " + cls) : "");
+    elNode.innerHTML = "";
+    var dot = document.createElement("span");
+    dot.className = "status-dot";
+    dot.setAttribute("aria-hidden", "true");
+    elNode.appendChild(dot);
+    elNode.appendChild(document.createTextNode(texto));
+  }
+
+  function definirNavBadge(id, texto, tipo, pontoQuandoColapsado) {
+    var b = document.getElementById(id);
+    if (!b) return;
+    if (!texto) {
+      b.hidden = true;
+      b.textContent = "";
+      b.className = "nav-badge";
+      return;
+    }
+    b.hidden = false;
+    b.textContent = texto;
+    b.className = "nav-badge" +
+      (tipo ? (" nav-badge-" + tipo) : "") +
+      (pontoQuandoColapsado ? " nav-badge-dot-collapsed" : "");
+  }
+
   async function atualizarCabecalho() {
     if (!MF.db) return;
     try {
@@ -33,52 +95,83 @@
       }
 
       var caixaAberto = await MF.db.getCaixaAberto();
-      var topCaixa = document.getElementById("top-caixa-status");
-      if (topCaixa) {
-        topCaixa.className = "pill " + (caixaAberto ? "pill-ok" : "pill-danger");
-        topCaixa.textContent = caixaAberto
-          ? "Caixa Aberto (#" + caixaAberto.id + ")"
-          : "Caixa Fechado";
-      }
+      definirPill(
+        document.getElementById("top-caixa-status"),
+        caixaAberto ? "pill-ok" : "pill-danger",
+        caixaAberto ? "Caixa Aberto (#" + caixaAberto.id + ")" : "Caixa Fechado"
+      );
+      definirNavBadge(
+        "nav-badge-caixa",
+        caixaAberto ? "Aberto" : "Fechado",
+        caixaAberto ? "ok" : "danger",
+        true
+      );
 
       var produtos = await MF.db.listarAtivos("produtos");
       var hoje = MF.ui.hojeISO();
       var baixoCount = 0;
       var valCount = 0;
+      var estoqueAlertasUnicos = 0;
 
       produtos.forEach(function (p) {
-        if (MF.nucleo.estoqueBaixo(p)) baixoCount++;
+        var b = MF.nucleo.estoqueBaixo(p);
         var sv = MF.nucleo.statusValidade(p.validade, hoje);
-        if (sv === "vence" || sv === "vencido") valCount++;
+        var temVal = (sv === "vence" || sv === "vencido");
+        if (b) baixoCount++;
+        if (temVal) valCount++;
+        if (b || temVal) estoqueAlertasUnicos++;
       });
 
-      var topEst = document.getElementById("top-alerta-estoque");
-      if (topEst) {
-        topEst.className = "pill " + (baixoCount > 0 ? "pill-warn" : "");
-        topEst.textContent = "Estoque baixo: " + baixoCount;
-      }
+      definirPill(
+        document.getElementById("top-alerta-estoque"),
+        baixoCount > 0 ? "pill-warn" : "",
+        "Estoque baixo: " + baixoCount
+      );
+      definirPill(
+        document.getElementById("top-alerta-validade"),
+        valCount > 0 ? "pill-danger" : "",
+        "Validade: " + valCount
+      );
+      definirNavBadge(
+        "nav-badge-estoque",
+        estoqueAlertasUnicos > 0 ? String(estoqueAlertasUnicos) : "",
+        valCount > 0 ? "danger" : "warn",
+        false
+      );
 
-      var topVal = document.getElementById("top-alerta-validade");
-      if (topVal) {
-        topVal.className = "pill " + (valCount > 0 ? "pill-danger" : "");
-        topVal.textContent = "Validade: " + valCount;
-      }
+      var clientes = await MF.db.listar("clientes");
+      var fiadoAbertoCount = clientes.filter(function (c) {
+        return (c.saldoDevedorCents || 0) > 0;
+      }).length;
+      definirNavBadge(
+        "nav-badge-fiado",
+        fiadoAbertoCount > 0 ? String(fiadoAbertoCount) : "",
+        "warn",
+        false
+      );
+
+      var vendas = await MF.db.listar("vendas");
+      var notasPendCount = vendas.filter(function (v) {
+        return v.nfce && (v.nfce.status === "pendente_contingencia" || v.nfce.status === "rejeitada");
+      }).length;
+      definirNavBadge(
+        "nav-badge-notas",
+        notasPendCount > 0 ? String(notasPendCount) : "",
+        "warn",
+        false
+      );
 
       var topFiscal = document.getElementById("top-fiscal-status");
       if (topFiscal && MF.fiscal) {
         var st = await MF.fiscal.obterStatus();
         if (!st.online) {
-          topFiscal.className = "pill pill-danger";
-          topFiscal.textContent = "NFC-e: Offline";
+          definirPill(topFiscal, "pill-danger", "NFC-e: Offline");
         } else if (st.ambiente === "producao") {
-          topFiscal.className = "pill pill-ok";
-          topFiscal.textContent = "NFC-e: Produção";
+          definirPill(topFiscal, "pill-ok", "NFC-e: Produção");
         } else if (st.ambiente === "homologacao") {
-          topFiscal.className = "pill pill-warn";
-          topFiscal.textContent = "NFC-e: Homologação";
+          definirPill(topFiscal, "pill-warn", "NFC-e: Homologação");
         } else {
-          topFiscal.className = "pill pill-warn";
-          topFiscal.textContent = "NFC-e: Simulação";
+          definirPill(topFiscal, "pill-warn", "NFC-e: Simulação");
         }
       }
     } catch (err) {
@@ -119,6 +212,7 @@
 
   document.addEventListener("DOMContentLoaded", async function () {
     iniciarTema();
+    iniciarSidebar();
     if (MF.db && typeof MF.db.abrir === "function") {
       await MF.db.abrir();
     }

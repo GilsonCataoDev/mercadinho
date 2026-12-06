@@ -6,6 +6,7 @@
 
   async function render(container) {
     var el = MF.ui.el;
+    var ic = MF.ui.icone;
     var nucleo = MF.nucleo;
     var produtos = await MF.db.listarAtivos("produtos");
     var hoje = MF.ui.hojeISO();
@@ -15,39 +16,53 @@
     var negativos = produtos.filter(function (p) { return Number(p.estoque) < 0; });
     var vencidos = produtos.filter(function (p) { return nucleo.statusValidade(p.validade, hoje) === "vencido"; });
     var vencendo = produtos.filter(function (p) { return nucleo.statusValidade(p.validade, hoje) === "vence"; });
+    var comAlertas = produtos.filter(function (p) {
+      var sv = nucleo.statusValidade(p.validade, hoje);
+      return nucleo.estoqueBaixo(p) || sv === "vence" || sv === "vencido";
+    });
+    var comValidade = produtos.filter(function (p) {
+      var sv = nucleo.statusValidade(p.validade, hoje);
+      return sv === "vence" || sv === "vencido";
+    });
 
     container.appendChild(el("div", { class: "page-header" }, [
-      el("h2", { text: "Controle de Estoque e Validade" }),
-      el("a", { class: "btn btn-primary", href: "#fornecedores", text: "Lançar Entrada de Mercadoria" })
+      el("div", { class: "page-title-wrap" }, [
+        el("h2", {}, [ic("estoque"), "Controle de Estoque e Validade"]),
+        el("p", { class: "page-subtitle", text: "Monitoramento preventivo de rupturas e vencimentos próximos" })
+      ]),
+      el("a", { class: "btn btn-primary", href: "#fornecedores" }, [
+        ic("upload"),
+        "Lançar Entrada / XML"
+      ])
     ]));
 
     container.appendChild(el("div", { class: "grid-4", style: "margin-bottom:16px;" }, [
-      el("div", { class: "stat-box" }, [
-        el("div", { class: "stat-label", text: "Estoque Baixo" }),
+      el("div", { class: "stat-box stat-warn" }, [
+        el("div", { class: "stat-label" }, ["Estoque Baixo", ic("alert", { class: "icon-sm" })]),
         el("div", { class: "stat-value text-warn", text: String(baixos.length) })
       ]),
-      el("div", { class: "stat-box" }, [
-        el("div", { class: "stat-label", text: "Estoque Negativo" }),
+      el("div", { class: "stat-box stat-danger" }, [
+        el("div", { class: "stat-label" }, ["Estoque Negativo", ic("alert", { class: "icon-sm" })]),
         el("div", { class: "stat-value text-danger", text: String(negativos.length) })
       ]),
-      el("div", { class: "stat-box" }, [
-        el("div", { class: "stat-label", text: "Vence em até 7 dias" }),
+      el("div", { class: "stat-box stat-warn" }, [
+        el("div", { class: "stat-label" }, ["Vence em até 7 dias", ic("estoque", { class: "icon-sm" })]),
         el("div", { class: "stat-value text-warn", text: String(vencendo.length) })
       ]),
-      el("div", { class: "stat-box" }, [
-        el("div", { class: "stat-label", text: "Produtos Vencidos" }),
+      el("div", { class: "stat-box stat-danger" }, [
+        el("div", { class: "stat-label" }, ["Produtos Vencidos", ic("trash", { class: "icon-sm" })]),
         el("div", { class: "stat-value text-danger", text: String(vencidos.length) })
       ])
     ]));
 
-    var filtrosBar = el("div", { style: "display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;" });
+    var filtrosBar = el("div", { class: "segmented" });
     var cardLista = el("div", { class: "card table-wrap" });
 
     var botoes = [
-      { id: "alertas", label: "Com Alertas" },
-      { id: "baixo", label: "Estoque Baixo / Negativo" },
-      { id: "validade", label: "Validade Próxima / Vencidos" },
-      { id: "todos", label: "Todos os Produtos" }
+      { id: "alertas", label: "Com Alertas (" + comAlertas.length + ")" },
+      { id: "baixo", label: "Estoque Baixo (" + baixos.length + ")" },
+      { id: "validade", label: "Validade (" + comValidade.length + ")" },
+      { id: "todos", label: "Todos (" + produtos.length + ")" }
     ];
 
     function atualizarBotoes() {
@@ -80,7 +95,13 @@
       });
 
       if (!lista.length) {
-        cardLista.appendChild(el("p", { class: "muted", text: "Nenhum item encontrado neste filtro." }));
+        cardLista.appendChild(MF.ui.estadoVazio({
+          icone: "check",
+          titulo: "Tudo certo por aqui!",
+          texto: aba === "alertas"
+            ? "Nenhum produto com estoque baixo ou validade crítica no momento."
+            : "Nenhum produto encontrado neste filtro."
+        }));
         return;
       }
 
@@ -97,16 +118,29 @@
 
         if (!tags.length) tags.push(el("span", { class: "badge badge-ok", text: "Normal" }));
 
+        var estNum = Math.max(0, Number(p.estoque || 0));
+        var refMin = Math.max(1, Number(p.estoqueMinimo || 1) * 2);
+        var pctNivel = Math.min(100, Math.round((estNum / refMin) * 100));
+        var fillCls = Number(p.estoque) < 0 ? "fill-danger" : (baixo ? "fill-warn" : "");
+
         tbody.appendChild(el("tr", {}, [
-          el("td", { text: p.codigoBarras || "-" }),
-          el("td", { text: p.nome }),
-          el("td", {
-            class: Number(p.estoque) < 0 ? "text-danger" : (baixo ? "text-warn" : ""),
-            text: (p.unidade === "kg" ? Number(p.estoque).toFixed(3) : p.estoque) + " " + p.unidade
-          }),
-          el("td", { text: String(p.estoqueMinimo) + " " + p.unidade }),
-          el("td", { text: p.validade ? MF.ui.formatarData(p.validade) : "-" }),
-          el("td", {}, tags)
+          el("td", { class: "mono", text: p.codigoBarras || "-" }),
+          el("td", {}, [
+            el("strong", { text: p.nome }),
+            el("div", { class: "muted", text: p.categoria || "Geral" })
+          ]),
+          el("td", {}, [
+            el("div", {
+              class: "num " + (Number(p.estoque) < 0 ? "text-danger" : (baixo ? "text-warn" : "")),
+              text: (p.unidade === "kg" ? Number(p.estoque).toFixed(3) : p.estoque) + " " + p.unidade
+            }),
+            el("div", { class: "progress-track", style: "max-width:120px;margin-top:4px;" }, [
+              el("div", { class: "progress-fill " + fillCls, style: "width:" + pctNivel + "%;" })
+            ])
+          ]),
+          el("td", { class: "num", text: String(p.estoqueMinimo) + " " + p.unidade }),
+          el("td", { class: "num", text: p.validade ? MF.ui.formatarData(p.validade) : "-" }),
+          el("td", {}, [el("div", { style: "display:flex;gap:4px;flex-wrap:wrap;" }, tags)])
         ]));
       });
 
@@ -115,7 +149,7 @@
           el("tr", {}, [
             el("th", { text: "Código" }),
             el("th", { text: "Produto" }),
-            el("th", { text: "Atual" }),
+            el("th", { text: "Nível Atual" }),
             el("th", { text: "Mínimo" }),
             el("th", { text: "Validade" }),
             el("th", { text: "Situação" })

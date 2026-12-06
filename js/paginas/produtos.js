@@ -6,14 +6,46 @@
 
   async function render(container) {
     var el = MF.ui.el;
+    var ic = MF.ui.icone;
     var nucleo = MF.nucleo;
     var produtos = await MF.db.listarAtivos("produtos");
     var fornecedores = await MF.db.listar("fornecedores");
     var filtro = "";
+    var filtroCat = "";
+
+    var categorias = [];
+    produtos.forEach(function (p) {
+      var c = (p.categoria || "Geral").trim();
+      if (c && categorias.indexOf(c) === -1) categorias.push(c);
+    });
+    categorias.sort();
+
+    var baixosCount = produtos.filter(function (p) { return nucleo.estoqueBaixo(p); }).length;
 
     var header = el("div", { class: "page-header" }, [
-      el("h2", { text: "Produtos" }),
-      el("button", { class: "btn btn-primary", id: "btn-novo-produto", type: "button", text: "+ Novo Produto" })
+      el("div", { class: "page-title-wrap" }, [
+        el("h2", {}, [ic("produtos"), "Produtos"]),
+        el("p", { class: "page-subtitle", text: "Catálogo com cadastro rápido por código de barras (EAN) e dados fiscais" })
+      ]),
+      el("button", { class: "btn btn-primary", id: "btn-novo-produto", type: "button" }, [
+        ic("plus"),
+        "Novo Produto"
+      ])
+    ]);
+
+    var kpis = el("div", { class: "grid-3", style: "margin-bottom:16px;" }, [
+      el("div", { class: "stat-box stat-ok" }, [
+        el("div", { class: "stat-label" }, ["Produtos Ativos", ic("produtos", { class: "icon-sm" })]),
+        el("div", { class: "stat-value", text: String(produtos.length) })
+      ]),
+      el("div", { class: "stat-box " + (baixosCount > 0 ? "stat-warn" : "stat-ok") }, [
+        el("div", { class: "stat-label" }, ["Estoque Baixo / Crítico", ic("alert", { class: "icon-sm" })]),
+        el("div", { class: "stat-value " + (baixosCount > 0 ? "text-warn" : "text-ok"), text: String(baixosCount) })
+      ]),
+      el("div", { class: "stat-box stat-info" }, [
+        el("div", { class: "stat-label" }, ["Categorias Cadastradas", ic("tag", { class: "icon-sm" })]),
+        el("div", { class: "stat-value", text: String(categorias.length) })
+      ])
     ]);
 
     var buscaInput = el("input", {
@@ -21,26 +53,57 @@
       id: "busca-produtos",
       placeholder: "Filtrar por código de barras, nome ou categoria..."
     });
+    var selCatFiltro = el("select", { id: "filtro-categoria-produtos", style: "min-width:190px;" }, [
+      el("option", { value: "", text: "Todas as categorias" })
+    ].concat(categorias.map(function (c) {
+      return el("option", { value: c, text: c });
+    })));
 
-    var cardBusca = el("div", { class: "card" }, [buscaInput]);
+    var cardBusca = el("div", { class: "card" }, [
+      el("div", { style: "display:grid;grid-template-columns:1fr minmax(180px,240px);gap:10px;align-items:center;" }, [
+        el("div", { class: "input-icon-wrap" }, [ic("search"), buscaInput]),
+        selCatFiltro
+      ])
+    ]);
     var tabelaWrap = el("div", { class: "card table-wrap", id: "tabela-produtos-wrap" });
 
     container.appendChild(header);
+    container.appendChild(kpis);
     container.appendChild(cardBusca);
     container.appendChild(tabelaWrap);
+
+    function calcularMargemPct(custoCents, vendaCents) {
+      if (!vendaCents || vendaCents <= 0) return null;
+      if (!custoCents || custoCents <= 0) return null;
+      return ((vendaCents - custoCents) / custoCents) * 100;
+    }
 
     function desenharTabela() {
       tabelaWrap.innerHTML = "";
       var q = filtro.trim().toLowerCase();
       var filtrados = produtos.filter(function (p) {
+        var cat = (p.categoria || "Geral").trim();
+        if (filtroCat && cat !== filtroCat) return false;
         if (!q) return true;
         return (p.nome || "").toLowerCase().indexOf(q) !== -1 ||
           (p.codigoBarras || "").toLowerCase().indexOf(q) !== -1 ||
-          (p.categoria || "").toLowerCase().indexOf(q) !== -1;
+          cat.toLowerCase().indexOf(q) !== -1;
       });
 
       if (!filtrados.length) {
-        tabelaWrap.appendChild(el("p", { class: "muted", text: "Nenhum produto cadastrado." }));
+        tabelaWrap.appendChild(MF.ui.estadoVazio({
+          icone: "produtos",
+          titulo: produtos.length ? "Nenhum produto encontrado nesse filtro" : "Nenhum produto cadastrado ainda",
+          texto: produtos.length
+            ? "Ajuste a busca ou selecione outra categoria."
+            : "Cadastre seu primeiro item manualmente ou importe um XML em Fornecedores.",
+          acao: !produtos.length
+            ? el("button", { class: "btn btn-primary", type: "button", onClick: function () { abrirFormulario(null); } }, [
+                ic("plus"),
+                "Cadastrar Primeiro Produto"
+              ])
+            : null
+        }));
         return;
       }
 
@@ -51,6 +114,7 @@
         var sv = nucleo.statusValidade(p.validade, hoje);
         var baixo = nucleo.estoqueBaixo(p);
         var estText = p.unidade === "kg" ? Number(p.estoque || 0).toFixed(3) + " kg" : String(p.estoque || 0) + " un";
+        var margem = calcularMargemPct(p.precoCustoCents, p.precoVendaCents);
 
         var badges = [];
         if (Number(p.estoque) < 0) badges.push(el("span", { class: "badge badge-danger", text: "Negativo" }));
@@ -59,10 +123,17 @@
         if (sv === "vencido") badges.push(el("span", { class: "badge badge-danger", text: "Vencido" }));
         else if (sv === "vence") badges.push(el("span", { class: "badge badge-warn", text: "Vence logo" }));
 
-        var btnEdit = el("button", { class: "btn btn-sm", type: "button", text: "Editar" });
+        if (!badges.length) badges.push(el("span", { class: "badge badge-ok", text: "Normal" }));
+
+        var btnEdit = el("button", { class: "btn btn-sm", type: "button", title: "Editar produto" }, [
+          ic("edit", { class: "icon-sm" }),
+          "Editar"
+        ]);
         btnEdit.addEventListener("click", function () { abrirFormulario(p); });
 
-        var btnDesat = el("button", { class: "btn btn-sm btn-danger", type: "button", text: "Inativar" });
+        var btnDesat = el("button", { class: "btn btn-sm btn-danger", type: "button", title: "Inativar produto" }, [
+          ic("trash", { class: "icon-sm" })
+        ]);
         btnDesat.addEventListener("click", async function () {
           if (!confirm('Deseja inativar o produto "' + p.nome + '"?')) return;
           p.ativo = false;
@@ -72,19 +143,28 @@
         });
 
         var tr = el("tr", {}, [
-          el("td", { text: p.codigoBarras || "-" }),
+          el("td", { class: "mono", text: p.codigoBarras || "-" }),
           el("td", {}, [
             el("strong", { text: p.nome }),
-            el("div", { class: "muted", text: p.categoria || "Geral" })
+            el("div", { class: "muted", text: (p.categoria || "Geral") + (p.ncm ? (" • NCM " + p.ncm) : "") })
           ]),
-          el("td", { text: nucleo.formatarMoeda(p.precoCustoCents) }),
-          el("td", { text: nucleo.formatarMoeda(p.precoVendaCents) }),
+          el("td", { class: "num", text: nucleo.formatarMoeda(p.precoCustoCents) }),
+          el("td", {}, [
+            el("div", { class: "num", style: "font-weight:700;", text: nucleo.formatarMoeda(p.precoVendaCents) }),
+            margem !== null
+              ? el("div", {
+                  class: margem < 0 ? "text-danger" : "muted",
+                  style: "font-size:0.76rem;",
+                  text: (margem >= 0 ? "+" : "") + margem.toFixed(0) + "% margem"
+                })
+              : null
+          ]),
           el("td", {
-            class: Number(p.estoque) < 0 ? "text-danger" : (baixo ? "text-warn" : ""),
+            class: "num " + (Number(p.estoque) < 0 ? "text-danger" : (baixo ? "text-warn" : "")),
             text: estText
           }),
-          el("td", { text: p.validade ? MF.ui.formatarData(p.validade) : "-" }),
-          el("td", {}, badges),
+          el("td", { class: "num", text: p.validade ? MF.ui.formatarData(p.validade) : "-" }),
+          el("td", {}, [el("div", { style: "display:flex;gap:4px;flex-wrap:wrap;" }, badges)]),
           el("td", {}, [
             el("div", { style: "display:flex;gap:6px;" }, [btnEdit, btnDesat])
           ])
@@ -101,7 +181,7 @@
             el("th", { text: "Venda" }),
             el("th", { text: "Estoque" }),
             el("th", { text: "Validade" }),
-            el("th", { text: "Alertas" }),
+            el("th", { text: "Situação" }),
             el("th", { text: "Ações" })
           ])
         ]),
@@ -115,7 +195,10 @@
       var form = el("form", {});
 
       var inCod = el("input", { type: "text", id: "prod-codigo", value: prod ? (prod.codigoBarras || "") : "", placeholder: "Ex.: 7896102501605" });
-      var btnBuscarEan = el("button", { class: "btn btn-sm", id: "btn-buscar-ean", type: "button", style: "white-space:nowrap;min-height:42px;", text: "Buscar EAN" });
+      var btnBuscarEan = el("button", { class: "btn btn-sm btn-accent", id: "btn-buscar-ean", type: "button", style: "white-space:nowrap;min-height:42px;" }, [
+        ic("sparkles", { class: "icon-sm" }),
+        "Buscar EAN"
+      ]);
       var statusEan = el("div", { id: "status-busca-ean", class: "muted", style: "font-size:0.8rem;margin-top:4px;" });
       var inNome = el("input", { type: "text", required: true, value: prod ? prod.nome : "" });
       var inCat = el("input", { type: "text", value: prod ? (prod.categoria || "") : "", placeholder: "Mercearia, Bebidas, Padaria..." });
@@ -158,14 +241,20 @@
       });
       var selForn = el("select", {}, optsForn);
 
-      var avisoMargem = el("p", { class: "text-warn", style: "margin:6px 0;" });
+      var avisoMargem = el("p", { style: "margin:6px 0 10px;font-size:0.86rem;" });
 
       function checarMargem() {
         var c = nucleo.parseMoeda(inCusto.value);
         var v = nucleo.parseMoeda(inVenda.value);
         if (v > 0 && c > 0 && v < c) {
+          avisoMargem.className = "text-danger";
           avisoMargem.textContent = "Aviso: o preço de venda está menor que o preço de custo.";
+        } else if (v > 0 && c > 0) {
+          var pct = (((v - c) / c) * 100).toFixed(1).replace(".", ",");
+          avisoMargem.className = "text-ok";
+          avisoMargem.textContent = "Margem bruta sobre o custo: +" + pct + "% (lucro de " + nucleo.formatarMoeda(v - c) + ").";
         } else {
+          avisoMargem.className = "";
           avisoMargem.textContent = "";
         }
       }
@@ -189,7 +278,9 @@
 
         var res = await MF.fiscal.buscarEAN(cod);
         btnBuscarEan.disabled = false;
-        btnBuscarEan.textContent = "Buscar EAN";
+        btnBuscarEan.innerHTML = "";
+        btnBuscarEan.appendChild(ic("sparkles", { class: "icon-sm" }));
+        btnBuscarEan.appendChild(document.createTextNode("Buscar EAN"));
 
         if (!res.encontrado || !res.produto) {
           statusEan.className = "text-warn";
@@ -225,6 +316,7 @@
         }
       });
 
+      form.appendChild(el("div", { class: "form-section-title", text: "Identificação, Preços e Estoque" }));
       form.appendChild(el("div", { class: "grid-2" }, [
         el("div", { class: "field" }, [
           el("label", { text: "Código de barras" }),
@@ -247,6 +339,8 @@
         el("div", { class: "field" }, [el("label", { text: "Estoque mínimo" }), inMin]),
         el("div", { class: "field" }, [el("label", { text: "Validade" }), inVal])
       ]));
+
+      form.appendChild(el("div", { class: "form-section-title", text: "Dados Fiscais (NFC-e) e Fornecedor" }));
       form.appendChild(el("div", { class: "grid-2" }, [
         el("div", { class: "field" }, [el("label", { text: "NCM (8 dígitos p/ NFC-e)" }), inNcm]),
         el("div", { class: "field" }, [el("label", { text: "CFOP (4 dígitos)" }), inCfop])
@@ -257,8 +351,11 @@
       ]));
       form.appendChild(el("div", { class: "field" }, [el("label", { text: "Fornecedor padrão" }), selForn]));
 
-      form.appendChild(el("div", { style: "display:flex;justify-content:flex-end;gap:8px;margin-top:12px;" }, [
-        el("button", { class: "btn btn-primary", type: "submit", text: editando ? "Salvar alterações" : "Cadastrar produto" })
+      form.appendChild(el("div", { style: "display:flex;justify-content:flex-end;gap:8px;margin-top:14px;" }, [
+        el("button", { class: "btn btn-primary", type: "submit" }, [
+          ic("check"),
+          editando ? "Salvar alterações" : "Cadastrar produto"
+        ])
       ]));
 
       form.addEventListener("submit", async function (e) {
@@ -331,6 +428,10 @@
 
     buscaInput.addEventListener("input", function () {
       filtro = buscaInput.value;
+      desenharTabela();
+    });
+    selCatFiltro.addEventListener("change", function () {
+      filtroCat = selCatFiltro.value;
       desenharTabela();
     });
 

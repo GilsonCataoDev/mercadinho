@@ -13,6 +13,7 @@
   };
 
   var carrinho = [];
+  var ultimoItemInfo = null;
   var descontoState = { tipo: "valor", valorInput: "" };
   var keyHandlerRegistrado = false;
 
@@ -107,10 +108,14 @@
     var el = MF.ui.el;
     var printArea = document.getElementById("print-area");
     var preview = el("div", {
-      style: "font-family:Consolas,monospace;font-size:12px;background:#ffffff;color:#000000;padding:12px;border-radius:8px;margin-bottom:12px;border:1px solid var(--border);",
+      class: "cupom-preview",
+      style: "font-family:Consolas,monospace;font-size:12px;background:#ffffff;color:#0f172a;padding:16px;border-radius:10px;margin-bottom:12px;border:1px solid var(--border);max-width:340px;margin-left:auto;margin-right:auto;box-shadow:var(--shadow-sm);",
       html: printArea ? printArea.innerHTML : ""
     });
-    var btnImprimir = el("button", { class: "btn btn-primary", type: "button", text: "Imprimir Cupom / DANFE (80mm)" });
+    var btnImprimir = el("button", { class: "btn btn-primary", type: "button" }, [
+      MF.ui.icone("printer"),
+      "Imprimir Cupom / DANFE (80mm)"
+    ]);
     btnImprimir.addEventListener("click", function () { window.print(); });
     var btnFechar = el("button", { class: "btn", type: "button", text: "Fechar" });
     btnFechar.addEventListener("click", function () {
@@ -137,17 +142,27 @@
   async function render(container) {
     registrarAtalhosGlobais();
     var el = MF.ui.el;
+    var ic = MF.ui.icone;
     var nucleo = MF.nucleo;
     var caixaAberto = await MF.db.getCaixaAberto();
 
     if (!caixaAberto) {
       container.appendChild(el("div", { class: "page-header" }, [
-        el("h2", { text: "PDV / Frente de Caixa" })
+        el("div", { class: "page-title-wrap" }, [
+          el("h2", {}, [ic("pdv"), "PDV / Frente de Caixa"]),
+          el("p", { class: "page-subtitle", text: "Atendimento rápido no balcão com código de barras e NFC-e" })
+        ])
       ]));
-      container.appendChild(el("div", { class: "card", style: "max-width:520px;" }, [
-        el("h3", { class: "text-danger", text: "Caixa Fechado" }),
-        el("p", { text: "Não é possível registrar vendas sem abrir o caixa primeiro." }),
-        el("a", { class: "btn btn-primary", href: "#caixa", text: "Ir para Caixa Diário e Abrir" })
+      container.appendChild(el("div", { class: "card", style: "max-width:560px;" }, [
+        MF.ui.estadoVazio({
+          icone: "caixa",
+          titulo: "Caixa Fechado",
+          texto: "Não é possível registrar vendas sem abrir o caixa diário primeiro.",
+          acao: el("a", { class: "btn btn-primary", href: "#caixa" }, [
+            ic("caixa"),
+            "Ir para Caixa Diário e Abrir"
+          ])
+        })
       ]));
       return;
     }
@@ -157,19 +172,24 @@
     var vendasCaixa = await MF.db.listarVendasDoCaixa(caixaAberto.id);
 
     container.appendChild(el("div", { class: "page-header" }, [
-      el("h2", { text: "PDV / Frente de Caixa" }),
+      el("div", { class: "page-title-wrap" }, [
+        el("h2", {}, [ic("pdv"), "PDV / Frente de Caixa"]),
+        el("p", { class: "page-subtitle", text: "Caixa #" + caixaAberto.id + " aberto — leitura rápida e emissão de cupom" })
+      ]),
       el("div", { class: "pdv-shortcuts" }, [
-        el("span", { class: "shortcut-chip", text: "F2 Buscar produto" }),
-        el("span", { class: "shortcut-chip", text: "F4 Finalizar venda" }),
-        el("span", { class: "shortcut-chip", text: "F8 Remover último" }),
-        el("span", { class: "shortcut-chip", text: "Esc Fechar janela" })
+        el("span", { class: "shortcut-chip" }, [el("kbd", { class: "kbd", text: "F2" }), "Buscar"]),
+        el("span", { class: "shortcut-chip" }, [el("kbd", { class: "kbd", text: "F4" }), "Finalizar"]),
+        el("span", { class: "shortcut-chip" }, [el("kbd", { class: "kbd", text: "F8" }), "Remover último"]),
+        el("span", { class: "shortcut-chip" }, [el("kbd", { class: "kbd", text: "Esc" }), "Fechar"])
       ])
     ]));
+
+    var visorEl = el("div", { class: "pdv-visor pdv-visor-idle", id: "pdv-visor" });
 
     var inpCod = el("input", {
       type: "text",
       id: "pdv-codigo",
-      placeholder: "Bipe o código de barras ou digite e aperte Enter..."
+      placeholder: "Bipe o código ou digite o nome..."
     });
     var inpQtd = el("input", {
       type: "number",
@@ -177,24 +197,39 @@
       step: "0.001",
       min: "0.001",
       value: "1",
-      style: "max-width:110px;"
+      title: "Quantidade",
+      style: "max-width:92px;"
     });
-    var btnAdd = el("button", { class: "btn btn-primary", type: "submit", text: "Adicionar" });
-    var btnBuscar = el("button", { class: "btn", id: "btn-pdv-buscar", type: "button", text: "F2 Buscar" });
+    var btnAdd = el("button", { class: "btn btn-primary", type: "submit" }, [
+      ic("plus"),
+      "Adicionar"
+    ]);
+    var btnBuscar = el("button", { class: "btn", id: "btn-pdv-buscar", type: "button" }, [
+      ic("search"),
+      "F2 Buscar"
+    ]);
 
     var formEntrada = el("form", {
-      style: "display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px;"
+      style: "display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:14px;"
     }, [
-      el("div", { style: "flex:1;min-width:210px;" }, [inpCod]),
+      el("div", { class: "input-icon-wrap", style: "flex:1;min-width:175px;" }, [
+        ic("barcode"),
+        inpCod
+      ]),
       el("div", {}, [inpQtd]),
       btnAdd,
       btnBuscar
     ]);
 
+    var badgeItensEl = el("span", { class: "badge badge-ok", text: "0 itens" });
     var listaCarrinhoEl = el("div", { class: "table-wrap", id: "pdv-carrinho-wrap" });
 
     var colEsq = el("div", { class: "card" }, [
-      el("h3", { text: "Itens da Venda" }),
+      el("div", { class: "card-head" }, [
+        el("h3", {}, [ic("barcode"), "Itens da Venda"]),
+        badgeItensEl
+      ]),
+      visorEl,
       formEntrada,
       listaCarrinhoEl
     ]);
@@ -210,37 +245,44 @@
       placeholder: "0,00"
     });
 
-    var lblSubtotal = el("div", { class: "muted", text: "Subtotal: R$ 0,00" });
-    var lblDesc = el("div", { class: "muted", text: "Desconto: R$ 0,00" });
+    var lblSubtotal = el("div", { class: "muted num", text: "Subtotal: R$ 0,00" });
+    var lblDesc = el("div", { class: "muted num", text: "Desconto: R$ 0,00" });
     var lblTotal = el("div", { class: "pdv-total-value", text: "R$ 0,00" });
 
     var btnFinalizar = el("button", {
-      class: "btn btn-primary",
+      class: "btn btn-primary btn-lg",
       id: "btn-pdv-finalizar",
       type: "button",
-      style: "width:100%;margin-bottom:8px;font-size:1.05rem;",
-      text: "F4 Finalizar Venda"
-    });
+      style: "width:100%;margin-bottom:10px;"
+    }, [
+      ic("check"),
+      "F4 Finalizar Venda"
+    ]);
     var btnRemUltimo = el("button", {
       class: "btn",
       id: "btn-pdv-remover-ultimo",
       type: "button",
-      text: "F8 Remover Último"
-    });
+      style: "flex:1;"
+    }, [
+      ic("minus"),
+      "F8 Remover Último"
+    ]);
     var btnLimpar = el("button", {
       class: "btn btn-danger",
-      type: "button",
-      text: "Limpar Carrinho"
-    });
+      type: "button"
+    }, [
+      ic("trash"),
+      "Limpar"
+    ]);
 
-    var colDir = el("div", { class: "card" }, [
+    var colDir = el("div", { class: "card pdv-summary-panel" }, [
       el("div", { class: "pdv-total-box" }, [
         lblSubtotal,
         lblDesc,
-        el("div", { style: "font-size:0.85rem;font-weight:700;margin-top:6px;", text: "TOTAL A PAGAR" }),
+        el("div", { class: "pdv-total-caption", text: "TOTAL A PAGAR" }),
         lblTotal
       ]),
-      el("div", { class: "grid-2", style: "margin-bottom:12px;" }, [
+      el("div", { class: "grid-2", style: "margin-bottom:14px;" }, [
         el("div", { class: "field", style: "margin:0;" }, [el("label", { text: "Tipo de desconto" }), selDescTipo]),
         el("div", { class: "field", style: "margin:0;" }, [el("label", { text: "Valor do desconto" }), inpDescVal])
       ]),
@@ -250,8 +292,31 @@
 
     container.appendChild(el("div", { class: "pdv-grid" }, [colEsq, colDir]));
 
-    var vendasCard = el("div", { class: "card table-wrap", style: "margin-top:16px;" });
+    var vendasCard = el("div", { class: "card table-wrap", style: "margin-top:4px;" });
     container.appendChild(vendasCard);
+
+    function atualizarVisor() {
+      visorEl.innerHTML = "";
+      if (!carrinho.length || !ultimoItemInfo) {
+        visorEl.className = "pdv-visor pdv-visor-idle";
+        visorEl.appendChild(el("div", {}, [
+          el("div", { class: "pdv-visor-tag", style: "color:var(--text-muted);", text: "Visor do Caixa" }),
+          el("div", { class: "muted", text: "Caixa livre — bipe um produto ou pressione F2 para buscar." })
+        ]));
+        return;
+      }
+      visorEl.className = "pdv-visor";
+      var subItem = Math.round(ultimoItemInfo.qtd * ultimoItemInfo.precoCents);
+      var qtdTxt = ultimoItemInfo.unidade === "kg"
+        ? Number(ultimoItemInfo.qtd).toFixed(3) + " kg"
+        : String(ultimoItemInfo.qtd) + " un";
+      visorEl.appendChild(el("div", {}, [
+        el("div", { class: "pdv-visor-tag", text: "Último item registrado" }),
+        el("div", { class: "pdv-visor-name", text: ultimoItemInfo.nome }),
+        el("div", { class: "muted num", text: qtdTxt + " × " + nucleo.formatarMoeda(ultimoItemInfo.precoCents) })
+      ]));
+      visorEl.appendChild(el("div", { class: "pdv-visor-price num", text: nucleo.formatarMoeda(subItem) }));
+    }
 
     function obterTotais() {
       var subtotal = nucleo.calcularSubtotal(carrinho);
@@ -281,20 +346,36 @@
 
       if (existente) {
         existente.qtd = novaQtd;
+        ultimoItemInfo = existente;
       } else {
-        carrinho.push({
+        var novo = {
           produtoId: prod.id,
           nome: prod.nome,
           unidade: prod.unidade,
           qtd: qtd,
           precoCents: prod.precoVendaCents,
           custoCents: prod.precoCustoCents || 0
-        });
+        };
+        carrinho.push(novo);
+        ultimoItemInfo = novo;
       }
       inpCod.value = "";
       inpQtd.value = "1";
       atualizarResumoECarrinho();
       inpCod.focus();
+    }
+
+    function alterarQtdItem(it, novaQtd) {
+      var minQtd = it.unidade === "kg" ? 0.001 : 1;
+      var v = parseFloat(novaQtd);
+      if (isNaN(v) || v < minQtd) v = minQtd;
+      it.qtd = it.unidade === "kg" ? Number(v.toFixed(3)) : Math.round(v);
+      ultimoItemInfo = it;
+      var pOrig = produtos.find(function (p) { return p.id === it.produtoId; });
+      if (pOrig && it.qtd > Number(pOrig.estoque || 0)) {
+        MF.ui.toast('Aviso: "' + it.nome + '" excede o estoque disponível.', "warn");
+      }
+      atualizarResumoECarrinho();
     }
 
     function atualizarResumoECarrinho() {
@@ -303,10 +384,18 @@
       lblDesc.textContent = "Desconto: -" + nucleo.formatarMoeda(tot.descontoCents);
       lblTotal.textContent = nucleo.formatarMoeda(tot.totalCents);
       btnFinalizar.disabled = carrinho.length === 0;
+      badgeItensEl.textContent = carrinho.length + (carrinho.length === 1 ? " item" : " itens");
+      if (!carrinho.length) ultimoItemInfo = null;
+      atualizarVisor();
 
       listaCarrinhoEl.innerHTML = "";
       if (!carrinho.length) {
-        listaCarrinhoEl.appendChild(el("p", { class: "muted", text: "Nenhum item no carrinho. Bipe um código ou pressione F2 para buscar." }));
+        listaCarrinhoEl.appendChild(MF.ui.estadoVazio({
+          compacto: true,
+          icone: "barcode",
+          titulo: "Carrinho vazio",
+          texto: "Bipe um código de barras acima ou pressione F2 para escolher um produto."
+        }));
         return;
       }
 
@@ -316,23 +405,32 @@
           type: "number",
           step: it.unidade === "kg" ? "0.001" : "1",
           min: it.unidade === "kg" ? "0.001" : "1",
-          value: it.unidade === "kg" ? String(it.qtd) : String(it.qtd),
-          style: "width:92px;min-height:34px;padding:4px 8px;"
+          value: String(it.qtd)
         });
         inpItemQtd.addEventListener("change", function () {
-          var v = parseFloat(inpItemQtd.value);
-          if (isNaN(v) || v <= 0) v = it.unidade === "kg" ? 0.001 : 1;
-          it.qtd = it.unidade === "kg" ? Number(v.toFixed(3)) : Math.round(v);
-          var pOrig = produtos.find(function (p) { return p.id === it.produtoId; });
-          if (pOrig && it.qtd > Number(pOrig.estoque || 0)) {
-            MF.ui.toast('Aviso: "' + it.nome + '" excede o estoque disponível.', "warn");
-          }
-          atualizarResumoECarrinho();
+          alterarQtdItem(it, inpItemQtd.value);
         });
 
-        var btnDel = el("button", { class: "btn btn-sm btn-danger", type: "button", text: "X" });
+        var passo = it.unidade === "kg" ? 0.1 : 1;
+        var btnMenos = el("button", { type: "button", title: "Diminuir quantidade" }, [ic("minus", { class: "icon-sm" })]);
+        btnMenos.addEventListener("click", function () {
+          alterarQtdItem(it, it.qtd - passo);
+        });
+        var btnMais = el("button", { type: "button", title: "Aumentar quantidade" }, [ic("plus", { class: "icon-sm" })]);
+        btnMais.addEventListener("click", function () {
+          alterarQtdItem(it, it.qtd + passo);
+        });
+
+        var stepper = el("div", { class: "qty-stepper" }, [btnMenos, inpItemQtd, btnMais]);
+
+        var btnDel = el("button", { class: "btn btn-sm btn-danger", type: "button", title: "Remover item" }, [
+          ic("trash", { class: "icon-sm" })
+        ]);
         btnDel.addEventListener("click", function () {
           carrinho.splice(idx, 1);
+          if (ultimoItemInfo === it) {
+            ultimoItemInfo = carrinho.length ? carrinho[carrinho.length - 1] : null;
+          }
           atualizarResumoECarrinho();
         });
 
@@ -340,10 +438,10 @@
         tbody.appendChild(el("tr", {}, [
           el("td", {}, [
             el("strong", { text: it.nome }),
-            el("div", { class: "muted", text: nucleo.formatarMoeda(it.precoCents) + " / " + it.unidade })
+            el("div", { class: "muted num", text: nucleo.formatarMoeda(it.precoCents) + " / " + it.unidade })
           ]),
-          el("td", {}, [inpItemQtd]),
-          el("td", { class: "text-right", text: nucleo.formatarMoeda(itemTotal) }),
+          el("td", {}, [stepper]),
+          el("td", { class: "text-right num", text: nucleo.formatarMoeda(itemTotal) }),
           el("td", { class: "text-right" }, [btnDel])
         ]));
       });
@@ -352,8 +450,8 @@
         el("thead", {}, [
           el("tr", {}, [
             el("th", { text: "Produto" }),
-            el("th", { text: "Qtd" }),
-            el("th", { class: "text-right", text: "Total" }),
+            el("th", { text: "Quantidade" }),
+            el("th", { class: "text-right", text: "Subtotal" }),
             el("th", {})
           ])
         ]),
@@ -362,8 +460,8 @@
     }
 
     function abrirBuscaModal(termoInicial) {
-      var inBusca = el("input", { type: "text", id: "pdv-busca-modal", value: termoInicial || "", placeholder: "Digite o nome do produto..." });
-      var resWrap = el("div", { class: "table-wrap", style: "margin-top:10px;max-height:320px;overflow-y:auto;" });
+      var inBusca = el("input", { type: "text", id: "pdv-busca-modal", value: termoInicial || "", placeholder: "Digite o nome ou código de barras do produto..." });
+      var resWrap = el("div", { class: "table-wrap", style: "margin-top:12px;max-height:340px;overflow-y:auto;" });
 
       function filtrar() {
         resWrap.innerHTML = "";
@@ -373,12 +471,20 @@
         }).slice(0, 25);
 
         if (!encontrados.length) {
-          resWrap.appendChild(el("p", { class: "muted", text: "Nenhum produto encontrado." }));
+          resWrap.appendChild(MF.ui.estadoVazio({
+            compacto: true,
+            icone: "search",
+            titulo: "Nenhum produto encontrado",
+            texto: "Tente buscar por outro termo ou código de barras."
+          }));
           return;
         }
         var tbody = el("tbody", {});
         encontrados.forEach(function (p) {
-          var btnSel = el("button", { class: "btn btn-sm btn-primary", type: "button", text: "Adicionar" });
+          var btnSel = el("button", { class: "btn btn-sm btn-primary", type: "button" }, [
+            ic("plus", { class: "icon-sm" }),
+            "Adicionar"
+          ]);
           btnSel.addEventListener("click", function () {
             var qInfo = parseFloat(inpQtd.value) || 1;
             if (p.unidade === "kg" && qInfo === 1) {
@@ -395,7 +501,7 @@
               el("strong", { text: p.nome }),
               el("div", { class: "muted", text: (p.codigoBarras || "sem código") + " | Estoque: " + p.estoque + " " + p.unidade })
             ]),
-            el("td", { text: nucleo.formatarMoeda(p.precoVendaCents) }),
+            el("td", { class: "num", text: nucleo.formatarMoeda(p.precoVendaCents) }),
             el("td", { class: "text-right" }, [btnSel])
           ]));
         });
@@ -403,7 +509,10 @@
       }
 
       inBusca.addEventListener("input", filtrar);
-      MF.ui.abrirModal("Buscar Produto (F2)", el("div", {}, [inBusca, resWrap]));
+      MF.ui.abrirModal("Buscar Produto (F2)", el("div", {}, [
+        el("div", { class: "input-icon-wrap" }, [ic("search"), inBusca]),
+        resWrap
+      ]));
       filtrar();
       inBusca.focus();
     }
@@ -415,6 +524,7 @@
       var clienteSelecionadoId = "";
 
       var wrapLinhas = el("div", {});
+      var quickCashWrap = el("div", { class: "quick-cash-grid" });
       var inpCpf = el("input", { type: "text", id: "pdv-cpf-nota", placeholder: "000.000.000-00 (opcional)" });
       var chkNfce = el("input", {
         type: "checkbox",
@@ -438,11 +548,37 @@
       clienteWrap.appendChild(el("label", { text: "Cliente para Fiado *" }));
       clienteWrap.appendChild(selCliente);
 
-      var statusPagEl = el("div", { class: "card", style: "margin:10px 0;background:var(--surface-alt);" });
+      var statusPagEl = el("div", { class: "card-subtle", style: "margin:12px 0;" });
 
       function getPagamentosParsed() {
         return linhasPag.map(function (l) {
           return { forma: l.forma, valorCents: nucleo.parseMoeda(l.valorStr) };
+        });
+      }
+
+      function atualizarQuickCash() {
+        quickCashWrap.innerHTML = "";
+        if (!linhasPag.length || linhasPag[0].forma !== "dinheiro") {
+          quickCashWrap.hidden = true;
+          return;
+        }
+        quickCashWrap.hidden = false;
+        var valoresRapidos = [
+          { label: "Valor Exato", cents: tot.totalCents },
+          { label: "R$ 10", cents: 1000 },
+          { label: "R$ 20", cents: 2000 },
+          { label: "R$ 50", cents: 5000 },
+          { label: "R$ 100", cents: 10000 },
+          { label: "R$ 200", cents: 20000 }
+        ];
+        valoresRapidos.forEach(function (op) {
+          var b = el("button", { class: "btn btn-sm", type: "button", text: op.label });
+          b.addEventListener("click", function () {
+            linhasPag[0].valorStr = (op.cents / 100).toFixed(2).replace(".", ",");
+            desenharLinhasPag();
+            atualizarStatusPag();
+          });
+          quickCashWrap.appendChild(b);
         });
       }
 
@@ -454,15 +590,27 @@
         var res = nucleo.validarPagamentos(tot.totalCents, pags);
         var soma = pags.reduce(function (a, b) { return a + b.valorCents; }, 0);
         statusPagEl.innerHTML = "";
-        statusPagEl.appendChild(el("div", { text: "Total da venda: " + nucleo.formatarMoeda(tot.totalCents) }));
-        statusPagEl.appendChild(el("div", { text: "Total informado: " + nucleo.formatarMoeda(soma) }));
+        statusPagEl.appendChild(el("div", { style: "display:flex;justify-content:space-between;", class: "num" }, [
+          el("span", { class: "muted", text: "Total da venda" }),
+          el("strong", { text: nucleo.formatarMoeda(tot.totalCents) })
+        ]));
+        statusPagEl.appendChild(el("div", { style: "display:flex;justify-content:space-between;margin-top:4px;", class: "num" }, [
+          el("span", { class: "muted", text: "Total informado" }),
+          el("strong", { text: nucleo.formatarMoeda(soma) })
+        ]));
         if (res.valido) {
-          statusPagEl.appendChild(el("div", {
-            class: "text-ok",
-            text: res.trocoCents > 0 ? ("Troco a devolver: " + nucleo.formatarMoeda(res.trocoCents)) : "Pagamento completo!"
-          }));
+          if (res.trocoCents > 0) {
+            statusPagEl.appendChild(el("div", {
+              style: "margin-top:8px;padding-top:8px;border-top:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;"
+            }, [
+              el("span", { class: "text-ok", text: "Troco a devolver" }),
+              el("strong", { class: "text-ok num", style: "font-size:1.35rem;", text: nucleo.formatarMoeda(res.trocoCents) })
+            ]));
+          } else {
+            statusPagEl.appendChild(el("div", { class: "text-ok", style: "margin-top:8px;", text: "Pagamento exato concluído!" }));
+          }
         } else {
-          statusPagEl.appendChild(el("div", { class: "text-danger", text: res.erro }));
+          statusPagEl.appendChild(el("div", { class: "text-danger", style: "margin-top:8px;", text: res.erro }));
         }
       }
 
@@ -474,6 +622,7 @@
           }));
           selForma.addEventListener("change", function () {
             l.forma = selForma.value;
+            atualizarQuickCash();
             atualizarStatusPag();
           });
 
@@ -483,11 +632,14 @@
             atualizarStatusPag();
           });
 
-          var btnRem = el("button", { class: "btn btn-sm btn-danger", type: "button", text: "X" });
+          var btnRem = el("button", { class: "btn btn-sm btn-danger", type: "button", title: "Remover forma" }, [
+            ic("close", { class: "icon-sm" })
+          ]);
           btnRem.addEventListener("click", function () {
             if (linhasPag.length > 1) {
               linhasPag.splice(idx, 1);
               desenharLinhasPag();
+              atualizarQuickCash();
               atualizarStatusPag();
             }
           });
@@ -496,9 +648,13 @@
             selForma, inpVal, btnRem
           ]));
         });
+        atualizarQuickCash();
       }
 
-      var btnAddForma = el("button", { class: "btn btn-sm", type: "button", text: "+ Dividir Pagamento" });
+      var btnAddForma = el("button", { class: "btn btn-sm", type: "button" }, [
+        ic("plus", { class: "icon-sm" }),
+        "Dividir Pagamento"
+      ]);
       btnAddForma.addEventListener("click", function () {
         var pags = getPagamentosParsed();
         var soma = pags.reduce(function (a, b) { return a + b.valorCents; }, 0);
@@ -508,7 +664,10 @@
         atualizarStatusPag();
       });
 
-      var btnConfirmar = el("button", { class: "btn btn-primary", type: "button", style: "width:100%;", text: "Confirmar Venda e Gerar Cupom" });
+      var btnConfirmar = el("button", { class: "btn btn-primary btn-lg", type: "button", style: "width:100%;" }, [
+        ic("check"),
+        "Confirmar Venda e Gerar Cupom"
+      ]);
       btnConfirmar.addEventListener("click", async function () {
         var pags = getPagamentosParsed().filter(function (p) { return p.valorCents > 0; });
         var valid = nucleo.validarPagamentos(tot.totalCents, pags);
@@ -579,6 +738,7 @@
         }
 
         carrinho = [];
+        ultimoItemInfo = null;
         descontoState = { tipo: "valor", valorInput: "" };
         await montarCupom(vendaObj);
         abrirModalCupom(vendaObj);
@@ -596,9 +756,10 @@
 
       MF.ui.abrirModal("Finalizar Venda", el("div", {}, [
         wrapLinhas,
+        quickCashWrap,
         btnAddForma,
         clienteWrap,
-        el("div", { class: "field", style: "margin-top:10px;" }, [el("label", { text: "CPF na Nota (opcional)" }), inpCpf]),
+        el("div", { class: "field", style: "margin-top:12px;" }, [el("label", { text: "CPF na Nota (opcional)" }), inpCpf]),
         el("label", { style: "display:flex;align-items:center;gap:8px;margin-bottom:8px;cursor:pointer;font-weight:600;" }, [
           chkNfce,
           "Emitir NFC-e (Nota Fiscal ao Consumidor)"
@@ -610,15 +771,26 @@
 
     function desenharVendasCaixa() {
       vendasCard.innerHTML = "";
-      vendasCard.appendChild(el("h3", { text: "Vendas do Caixa Atual (#" + caixaAberto.id + ")" }));
+      vendasCard.appendChild(el("div", { class: "card-head" }, [
+        el("h3", {}, [ic("notas"), "Vendas do Caixa Atual (#" + caixaAberto.id + ")"]),
+        el("span", { class: "badge", text: vendasCaixa.length + " registro(s)" })
+      ]));
       if (!vendasCaixa.length) {
-        vendasCard.appendChild(el("p", { class: "muted", text: "Nenhuma venda registrada neste caixa ainda." }));
+        vendasCard.appendChild(MF.ui.estadoVazio({
+          compacto: true,
+          icone: "notas",
+          titulo: "Nenhuma venda neste caixa",
+          texto: "As vendas finalizadas neste turno aparecerão aqui para reimpressão ou cancelamento."
+        }));
         return;
       }
 
       var tbody = el("tbody", {});
       vendasCaixa.slice().reverse().forEach(function (v) {
-        var btnReimp = el("button", { class: "btn btn-sm", type: "button", text: "Cupom" });
+        var btnReimp = el("button", { class: "btn btn-sm", type: "button" }, [
+          ic("printer", { class: "icon-sm" }),
+          "Cupom"
+        ]);
         btnReimp.addEventListener("click", async function () {
           await montarCupom(v);
           abrirModalCupom(v);
@@ -658,10 +830,10 @@
         });
 
         tbody.appendChild(el("tr", {}, [
-          el("td", { text: "#" + v.id }),
+          el("td", { class: "mono", text: "#" + v.id }),
           el("td", { text: MF.ui.formatarDataHora(v.data) }),
-          el("td", { text: String((v.itens || []).length) + " item(ns)" }),
-          el("td", { text: nucleo.formatarMoeda(v.totalCents) }),
+          el("td", { class: "num", text: String((v.itens || []).length) + " item(ns)" }),
+          el("td", { class: "num", style: "font-weight:700;", text: nucleo.formatarMoeda(v.totalCents) }),
           el("td", { text: (v.pagamentos || []).map(function (p) { return FORMAS_LABEL[p.forma] || p.forma; }).join(" + ") }),
           el("td", {}, [
             el("span", {
@@ -718,12 +890,14 @@
     btnRemUltimo.addEventListener("click", function () {
       if (carrinho.length) {
         carrinho.pop();
+        ultimoItemInfo = carrinho.length ? carrinho[carrinho.length - 1] : null;
         atualizarResumoECarrinho();
       }
     });
     btnLimpar.addEventListener("click", function () {
       if (carrinho.length && confirm("Limpar todos os itens do carrinho?")) {
         carrinho = [];
+        ultimoItemInfo = null;
         atualizarResumoECarrinho();
       }
     });

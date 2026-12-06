@@ -115,6 +115,7 @@
 
   async function render(container) {
     var el = MF.ui.el;
+    var ic = MF.ui.icone;
     var loja = (await MF.db.getConfig("loja")) || {
       nome: "Mercadinho do Bairro",
       endereco: "",
@@ -141,13 +142,19 @@
     var semNcmCount = prods.filter(function (p) { return p.ativo !== false && !MF.nucleo.validarNCM(p.ncm); }).length;
 
     container.appendChild(el("div", { class: "page-header" }, [
-      el("h2", { text: "Configurações da Loja e Fiscal (NFC-e)" })
+      el("div", { class: "page-title-wrap" }, [
+        el("h2", {}, [ic("config"), "Configurações da Loja e Fiscal (NFC-e)"]),
+        el("p", { class: "page-subtitle", text: "Dados do emitente, status do serviço local e carga inicial de demonstração" })
+      ])
     ]));
 
     var inNome = el("input", { type: "text", id: "cfg-nome", required: true, value: loja.nome || "Mercadinho do Bairro" });
     var inEnd = el("input", { type: "text", id: "cfg-end", value: loja.endereco || "", placeholder: "Rua Exemplo, 123 - Bairro" });
     var inCnpj = el("input", { type: "text", id: "cfg-cnpj", value: loja.cnpj || "", placeholder: "12.345.678/0001-99" });
-    var btnBuscarCnpjLoja = el("button", { class: "btn btn-sm", id: "btn-buscar-cnpj-loja", type: "button", style: "white-space:nowrap;min-height:42px;", text: "Buscar CNPJ" });
+    var btnBuscarCnpjLoja = el("button", { class: "btn btn-sm btn-accent", id: "btn-buscar-cnpj-loja", type: "button", style: "white-space:nowrap;min-height:42px;" }, [
+      ic("sparkles", { class: "icon-sm" }),
+      "Buscar CNPJ"
+    ]);
     var statusCnpjLoja = el("div", { id: "status-busca-cnpj-loja", class: "muted", style: "font-size:0.8rem;margin-top:4px;" });
     var inIe = el("input", { type: "text", id: "cfg-ie", value: loja.inscricaoEstadual || "", placeholder: "Inscrição Estadual (números)" });
     var inUf = el("input", { type: "text", id: "cfg-uf", maxlength: "2", value: loja.uf || "SP" });
@@ -172,7 +179,9 @@
       statusCnpjLoja.textContent = "Consultando Receita Federal...";
       var res = await MF.fiscal.buscarCNPJ(limpo);
       btnBuscarCnpjLoja.disabled = false;
-      btnBuscarCnpjLoja.textContent = "Buscar CNPJ";
+      btnBuscarCnpjLoja.innerHTML = "";
+      btnBuscarCnpjLoja.appendChild(ic("sparkles", { class: "icon-sm" }));
+      btnBuscarCnpjLoja.appendChild(document.createTextNode("Buscar CNPJ"));
       if (!res.encontrado || !res.empresa) {
         statusCnpjLoja.className = "text-warn";
         statusCnpjLoja.textContent = res.erro || "CNPJ não encontrado.";
@@ -189,8 +198,8 @@
       MF.ui.toast("Dados da loja preenchidos!", "ok");
     });
 
-    var formLoja = el("form", { class: "card", style: "max-width:640px;" }, [
-      el("h3", { text: "Dados do Emitente (Cabeçalho, DANFE NFC-e e Cupom)" }),
+    var formLoja = el("form", { class: "card", style: "max-width:720px;" }, [
+      el("h3", {}, [ic("config"), "Dados do Emitente (Cabeçalho, DANFE NFC-e e Cupom)"]),
       el("div", { class: "field" }, [el("label", { text: "Nome da Loja *" }), inNome]),
       el("div", { class: "field" }, [el("label", { text: "Endereço" }), inEnd]),
       el("div", { class: "grid-2" }, [
@@ -210,7 +219,10 @@
         chkNfce,
         "Emitir NFC-e marcada por padrão ao finalizar venda no PDV"
       ]),
-      el("button", { class: "btn btn-primary", id: "btn-salvar-config", type: "submit", text: "Salvar Configurações" })
+      el("button", { class: "btn btn-primary", id: "btn-salvar-config", type: "submit" }, [
+        ic("check"),
+        "Salvar Configurações"
+      ])
     ]);
 
     formLoja.addEventListener("submit", async function (e) {
@@ -234,8 +246,14 @@
       await MF.app.atualizarCabecalho();
     });
 
-    var cardFiscal = el("div", { class: "card", style: "max-width:640px;" }, [
-      el("h3", { text: "Status do Serviço Fiscal Local (Focus NFe v2)" }),
+    var cardFiscal = el("div", { class: "card", style: "max-width:720px;" }, [
+      el("div", { class: "card-head" }, [
+        el("h3", {}, [ic("notas"), "Status do Serviço Fiscal Local (Focus NFe v2)"]),
+        el("span", { class: "pill " + (statusFiscal.online ? "pill-ok" : "pill-danger") }, [
+          el("span", { class: "status-dot", "aria-hidden": "true" }),
+          statusFiscal.online ? statusFiscal.ambiente : "Offline"
+        ])
+      ]),
       el("p", {}, [
         el("strong", { text: "Conexão: " }),
         el("span", {
@@ -245,6 +263,7 @@
       ]),
       el("p", {
         class: "muted",
+        style: "margin:0;",
         text: "Por segurança, o token da Focus NFe fica somente no arquivo .env na raiz do projeto (nunca dentro de app/). Use scripts/servir.ps1 para iniciar o serviço local."
       })
     ]);
@@ -253,9 +272,8 @@
       class: "btn btn-primary",
       id: "btn-preencher-fiscal",
       type: "button",
-      disabled: semNcmCount === 0,
-      text: "Aplicar dados fiscais padrão nos produtos sem NCM (" + semNcmCount + ")"
-    });
+      disabled: semNcmCount === 0
+    }, [ic("check"), "Aplicar dados fiscais padrão nos produtos sem NCM (" + semNcmCount + ")"]);
     btnPreencherFiscal.addEventListener("click", async function () {
       var todos = await MF.db.listarAtivos("produtos");
       var atualizados = 0;
@@ -279,9 +297,8 @@
       class: "btn btn-accent",
       id: "btn-carregar-demo",
       type: "button",
-      disabled: !bancoVazio,
-      text: "Carregar Dados de Demonstração"
-    });
+      disabled: !bancoVazio
+    }, [ic("sparkles"), "Carregar Dados de Demonstração"]);
     btnDemo.addEventListener("click", async function () {
       btnDemo.disabled = true;
       await carregarDadosDemo();
@@ -289,8 +306,8 @@
       await MF.app.navegar();
     });
 
-    var cardDemo = el("div", { class: "card", style: "max-width:640px;" }, [
-      el("h3", { text: "Dados de Demonstração e Carga Fiscal" }),
+    var cardDemo = el("div", { class: "card", style: "max-width:720px;" }, [
+      el("h3", {}, [ic("sparkles"), "Dados de Demonstração e Carga Fiscal"]),
       el("p", {
         class: "muted",
         text: bancoVazio
@@ -300,18 +317,105 @@
       el("div", { style: "display:flex;gap:8px;flex-wrap:wrap;" }, [btnDemo, btnPreencherFiscal])
     ]);
 
-    var cardAviso = el("div", { class: "card", style: "max-width:640px;" }, [
-      el("h3", { text: "Importante sobre Armazenamento Local" }),
+    var btnExportarBkp = el("button", {
+      class: "btn btn-primary",
+      id: "btn-exportar-backup",
+      type: "button"
+    }, [ic("download"), "Exportar Backup Completo (.json)"]);
+
+    var inpBackupJson = el("input", {
+      type: "file",
+      id: "input-backup-json",
+      accept: ".json,application/json",
+      style: "display:none;"
+    });
+
+    var btnRestaurarBkp = el("button", {
+      class: "btn",
+      id: "btn-restaurar-backup",
+      type: "button"
+    }, [ic("upload"), "Restaurar Backup (.json)"]);
+
+    btnExportarBkp.addEventListener("click", async function () {
+      try {
+        btnExportarBkp.disabled = true;
+        var bkp = await MF.db.exportarBackup();
+        var conteudo = JSON.stringify(bkp, null, 2);
+        var blob = new Blob([conteudo], { type: "application/json;charset=utf-8;" });
+        var url = URL.createObjectURL(blob);
+        var a = document.createElement("a");
+        a.href = url;
+        a.download = "backup-mercafacil-" + MF.ui.hojeISO() + ".json";
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+        MF.ui.toast("Backup exportado com sucesso!", "ok");
+      } catch (err) {
+        MF.ui.toast(err.message || "Falha ao exportar backup.", "danger");
+      } finally {
+        btnExportarBkp.disabled = false;
+      }
+    });
+
+    btnRestaurarBkp.addEventListener("click", function () {
+      inpBackupJson.click();
+    });
+
+    inpBackupJson.addEventListener("change", function (e) {
+      var file = e.target.files && e.target.files[0];
+      if (!file) return;
+      var reader = new FileReader();
+      reader.onload = async function () {
+        try {
+          var parsed = JSON.parse(String(reader.result));
+          var valid = MF.nucleo.validarBackupDados(parsed);
+          if (!valid.valido) {
+            MF.ui.toast(valid.erro, "danger");
+            return;
+          }
+          var res = valid.resumo || {};
+          var dataBkp = parsed.exportadoEm ? MF.ui.formatarDataHora(parsed.exportadoEm) : "data não informada";
+          var ok = confirm(
+            "Restaurar backup exportado em " + dataBkp + "?\n\n" +
+            "Conteúdo: " + (res.produtos || 0) + " produto(s), " + (res.clientes || 0) + " cliente(s) e " + (res.vendas || 0) + " venda(s).\n\n" +
+            "ATENÇÃO: todos os dados atuais salvos neste navegador serão substituídos."
+          );
+          if (!ok) return;
+          await MF.db.restaurarBackup(parsed);
+          MF.ui.toast("Backup restaurado com sucesso!", "ok");
+          await MF.app.navegar();
+        } catch (err) {
+          MF.ui.toast(err.message || "Arquivo JSON inválido ou corrompido.", "danger");
+        }
+      };
+      reader.readAsText(file, "UTF-8");
+      inpBackupJson.value = "";
+    });
+
+    var cardBackup = el("div", { class: "card", style: "max-width:720px;" }, [
+      el("h3", {}, [ic("download"), "Backup e Restauração de Segurança (.json)"]),
       el("p", {
         class: "muted",
-        text: "Os dados ficam salvos localmente neste navegador (IndexedDB). Abra sempre pelo mesmo endereço (http://localhost:3000) e não limpe os dados do site. Este pacote não inclui backup automático."
-      })
+        text: "Os dados ficam salvos localmente neste navegador (IndexedDB). Abra sempre pelo mesmo endereço (http://localhost:3000), não limpe os dados do site e faça cópias regulares em arquivo JSON para nuvem ou pendrive."
+      }),
+      el("div", { class: "card-subtle num", style: "margin-bottom:12px;" }, [
+        el("strong", { text: "Base atual neste navegador: " }),
+        el("span", {
+          text: prods.length + " produto(s), " + clis.length + " cliente(s) e " + vends.length + " venda(s)."
+        })
+      ]),
+      el("div", { style: "display:flex;gap:8px;flex-wrap:wrap;" }, [
+        btnExportarBkp,
+        btnRestaurarBkp,
+        inpBackupJson
+      ])
     ]);
 
     container.appendChild(formLoja);
     container.appendChild(cardFiscal);
     container.appendChild(cardDemo);
-    container.appendChild(cardAviso);
+    container.appendChild(cardBackup);
   }
 
   MF.paginas.config = { render: render };

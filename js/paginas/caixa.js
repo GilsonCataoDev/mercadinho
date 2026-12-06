@@ -6,27 +6,49 @@
 
   async function render(container) {
     var el = MF.ui.el;
+    var ic = MF.ui.icone;
     var nucleo = MF.nucleo;
     var caixaAberto = await MF.db.getCaixaAberto();
     var caixas = await MF.db.listar("caixas");
 
     container.appendChild(el("div", { class: "page-header" }, [
-      el("h2", { text: "Caixa Diário" }),
+      el("div", { class: "page-title-wrap" }, [
+        el("h2", {}, [ic("caixa"), "Caixa Diário"]),
+        el("p", { class: "page-subtitle", text: "Abertura de turno, sangrias, suprimentos e conferência de gaveta" })
+      ]),
       caixaAberto
-        ? el("a", { class: "btn btn-primary", href: "#pdv", text: "Ir para o PDV" })
+        ? el("a", { class: "btn btn-primary", href: "#pdv" }, [ic("pdv"), "Ir para o PDV"])
         : null
     ]));
 
     if (!caixaAberto) {
       var inInicial = el("input", { type: "text", id: "caixa-valor-inicial", value: "100,00" });
-      var formAbrir = el("form", { class: "card", style: "max-width:460px;" }, [
-        el("h3", { text: "Abrir Novo Caixa" }),
-        el("p", { class: "muted", text: "Para registrar vendas no PDV, é obrigatório abrir o caixa com o fundo de troco inicial." }),
+      var atalhosTroco = el("div", { class: "quick-cash-grid", style: "margin-bottom:14px;" }, [
+        { label: "Sem troco", val: "0,00" },
+        { label: "R$ 50", val: "50,00" },
+        { label: "R$ 100", val: "100,00" },
+        { label: "R$ 150", val: "150,00" },
+        { label: "R$ 200", val: "200,00" }
+      ].map(function (op) {
+        var b = el("button", { class: "btn btn-sm", type: "button", text: op.label });
+        b.addEventListener("click", function () {
+          inInicial.value = op.val;
+        });
+        return b;
+      }));
+
+      var formAbrir = el("form", { class: "card", style: "max-width:520px;" }, [
+        el("h3", {}, [ic("caixa"), "Abrir Novo Caixa"]),
+        el("p", { class: "muted", text: "Para registrar vendas no PDV, informe o fundo de troco inicial disponível na gaveta." }),
         el("div", { class: "field" }, [
           el("label", { text: "Fundo de troco inicial (R$)" }),
           inInicial
         ]),
-        el("button", { class: "btn btn-primary", type: "submit", text: "Abrir Caixa" })
+        atalhosTroco,
+        el("button", { class: "btn btn-primary btn-lg", type: "submit" }, [
+          ic("check"),
+          "Abrir Caixa Agora"
+        ])
       ]);
 
       formAbrir.addEventListener("submit", async function (e) {
@@ -75,27 +97,27 @@
       });
 
       container.appendChild(el("div", { class: "grid-4", style: "margin-bottom:16px;" }, [
-        el("div", { class: "stat-box" }, [
-          el("div", { class: "stat-label", text: "Abertura (#" + caixaAberto.id + ")" }),
+        el("div", { class: "stat-box stat-info" }, [
+          el("div", { class: "stat-label" }, ["Abertura (#" + caixaAberto.id + ")", ic("caixa", { class: "icon-sm" })]),
           el("div", { class: "stat-value", text: nucleo.formatarMoeda(caixaAberto.valorInicialCents) })
         ]),
-        el("div", { class: "stat-box" }, [
-          el("div", { class: "stat-label", text: "Vendas em Dinheiro (líq.)" }),
+        el("div", { class: "stat-box stat-ok" }, [
+          el("div", { class: "stat-label" }, ["Dinheiro Líquido", ic("pdv", { class: "icon-sm" })]),
           el("div", { class: "stat-value text-ok", text: nucleo.formatarMoeda(totDinheiroLiq) })
         ]),
-        el("div", { class: "stat-box" }, [
+        el("div", { class: "stat-box stat-accent" }, [
           el("div", { class: "stat-label", text: "Suprimentos / Sangrias" }),
-          el("div", { class: "stat-value", text: "+" + nucleo.formatarMoeda(totSupr) + " / -" + nucleo.formatarMoeda(totSang) })
+          el("div", { class: "stat-value", style: "font-size:1.18rem;", text: "+" + nucleo.formatarMoeda(totSupr) + " / -" + nucleo.formatarMoeda(totSang) })
         ]),
-        el("div", { class: "stat-box" }, [
-          el("div", { class: "stat-label", text: "Esperado na Gaveta" }),
+        el("div", { class: "stat-box stat-ok" }, [
+          el("div", { class: "stat-label" }, ["Esperado na Gaveta", ic("check", { class: "icon-sm" })]),
           el("div", { class: "stat-value text-ok", text: nucleo.formatarMoeda(esperado) })
         ])
       ]));
 
-      var btnSupr = el("button", { class: "btn", type: "button", text: "+ Suprimento" });
-      var btnSang = el("button", { class: "btn btn-accent", type: "button", text: "- Sangria" });
-      var btnFechar = el("button", { class: "btn btn-danger", type: "button", text: "Fechar Caixa" });
+      var btnSupr = el("button", { class: "btn", type: "button" }, [ic("plus"), "Suprimento"]);
+      var btnSang = el("button", { class: "btn btn-accent", type: "button" }, [ic("minus"), "Sangria"]);
+      var btnFechar = el("button", { class: "btn btn-danger", type: "button" }, [ic("check"), "Fechar Caixa"]);
 
       function abrirMovModal(tipo) {
         var isSang = tipo === "sangria";
@@ -138,15 +160,17 @@
         function atualizarPrev() {
           var contado = nucleo.parseMoeda(inContado.value);
           var dif = contado - esperado;
-          prevDif.className = dif === 0 ? "text-ok" : (dif < 0 ? "text-danger" : "text-warn");
+          prevDif.className = dif === 0 ? "text-ok num" : (dif < 0 ? "text-danger num" : "text-warn num");
           prevDif.textContent = "Diferença: " + nucleo.formatarMoeda(dif) + (dif === 0 ? " (Caixa batido!)" : (dif < 0 ? " (Falta)" : " (Sobra)"));
         }
         inContado.addEventListener("input", atualizarPrev);
         atualizarPrev();
 
         var form = el("form", {}, [
-          el("p", { text: "Valor esperado em dinheiro na gaveta: " + nucleo.formatarMoeda(esperado) }),
-          el("p", { class: "muted", text: "Total vendido no caixa (todas as formas): " + nucleo.formatarMoeda(totVendas) + " em " + vendasValidas.length + " venda(s)." }),
+          el("div", { class: "card-subtle", style: "margin-bottom:12px;" }, [
+            el("div", { class: "num", text: "Valor esperado em dinheiro na gaveta: " + nucleo.formatarMoeda(esperado) }),
+            el("div", { class: "muted num", text: "Total vendido no caixa (todas as formas): " + nucleo.formatarMoeda(totVendas) + " em " + vendasValidas.length + " venda(s)." })
+          ]),
           el("div", { class: "field" }, [el("label", { text: "Valor contado na gaveta (R$) *" }), inContado]),
           prevDif,
           el("button", { class: "btn btn-danger", type: "submit", text: "Confirmar Fechamento" })
@@ -170,8 +194,11 @@
       });
 
       var acoesCard = el("div", { class: "card" }, [
-        el("h3", { text: "Operações do Caixa Aberto" }),
-        el("p", { class: "muted", text: "Aberto em: " + MF.ui.formatarDataHora(caixaAberto.abertura) + " | Total de vendas (todas formas): " + nucleo.formatarMoeda(totVendas) }),
+        el("div", { class: "card-head" }, [
+          el("h3", {}, [ic("caixa"), "Operações do Caixa Aberto"]),
+          el("span", { class: "badge badge-ok", text: "Aberto em " + MF.ui.formatarDataHora(caixaAberto.abertura) })
+        ]),
+        el("p", { class: "muted num", text: "Total vendido (todas as formas): " + nucleo.formatarMoeda(totVendas) + " em " + vendasValidas.length + " venda(s)." }),
         el("div", { style: "display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px;" }, [btnSupr, btnSang, btnFechar])
       ]);
 
@@ -180,10 +207,12 @@
         caixaAberto.movs.slice().reverse().forEach(function (m) {
           movBody.appendChild(el("tr", {}, [
             el("td", { text: MF.ui.formatarDataHora(m.data) }),
-            el("td", { text: m.tipo === "sangria" ? "Sangria" : "Suprimento" }),
+            el("td", {}, [
+              el("span", { class: "badge " + (m.tipo === "sangria" ? "badge-danger" : "badge-ok"), text: m.tipo === "sangria" ? "Sangria" : "Suprimento" })
+            ]),
             el("td", { text: m.motivo }),
             el("td", {
-              class: m.tipo === "sangria" ? "text-danger" : "text-ok",
+              class: "num " + (m.tipo === "sangria" ? "text-danger" : "text-ok"),
               text: nucleo.formatarMoeda(m.valorCents)
             })
           ]));
@@ -207,24 +236,36 @@
 
     var fechados = caixas.filter(function (c) { return c.status === "fechado"; }).reverse();
     var histCard = el("div", { class: "card table-wrap" }, [
-      el("h3", { text: "Histórico de Caixas Fechados" })
+      el("h3", {}, [ic("relatorios"), "Histórico de Caixas Fechados"])
     ]);
     if (!fechados.length) {
-      histCard.appendChild(el("p", { class: "muted", text: "Nenhum caixa fechado ainda." }));
+      histCard.appendChild(MF.ui.estadoVazio({
+        compacto: true,
+        icone: "caixa",
+        titulo: "Nenhum caixa fechado ainda",
+        texto: "Após fechar um turno, a conferência de valores ficará salva neste histórico."
+      }));
     } else {
       var hBody = el("tbody", {});
       fechados.forEach(function (c) {
+        var dif = Number(c.diferencaCents || 0);
+        var difBadgeCls = dif === 0 ? "badge-ok" : (dif < 0 ? "badge-danger" : "badge-warn");
+        var difTxt = dif === 0 ? "Exato" : (dif < 0 ? "Falta" : "Sobra");
         hBody.appendChild(el("tr", {}, [
-          el("td", { text: "#" + c.id }),
+          el("td", { class: "mono", text: "#" + c.id }),
           el("td", { text: MF.ui.formatarDataHora(c.abertura) }),
           el("td", { text: MF.ui.formatarDataHora(c.fechamento) }),
-          el("td", { text: nucleo.formatarMoeda(c.valorInicialCents) }),
-          el("td", { text: nucleo.formatarMoeda(c.esperadoCents) }),
-          el("td", { text: nucleo.formatarMoeda(c.valorContadoCents) }),
-          el("td", {
-            class: c.diferencaCents === 0 ? "text-ok" : (c.diferencaCents < 0 ? "text-danger" : "text-warn"),
-            text: nucleo.formatarMoeda(c.diferencaCents)
-          })
+          el("td", { class: "num", text: nucleo.formatarMoeda(c.valorInicialCents) }),
+          el("td", { class: "num", text: nucleo.formatarMoeda(c.esperadoCents) }),
+          el("td", { class: "num", text: nucleo.formatarMoeda(c.valorContadoCents) }),
+          el("td", {}, [
+            el("span", {
+              class: "num " + (dif === 0 ? "text-ok" : (dif < 0 ? "text-danger" : "text-warn")),
+              style: "margin-right:6px;",
+              text: nucleo.formatarMoeda(dif)
+            }),
+            el("span", { class: "badge " + difBadgeCls, text: difTxt })
+          ])
         ]));
       });
       histCard.appendChild(el("table", {}, [

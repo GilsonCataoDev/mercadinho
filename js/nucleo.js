@@ -405,6 +405,42 @@
     return s.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, "$1.$2.$3/$4-$5");
   }
 
+  var STORES_BACKUP = ["produtos", "clientes", "fiadoMovs", "fornecedores", "entradas", "vendas", "caixas", "config"];
+
+  function validarBackupDados(payload) {
+    var erroMsg = "Arquivo de backup inválido ou incompatível com o MercaFácil.";
+    if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+      return { valido: false, erro: erroMsg };
+    }
+    if (payload.sistema !== "MercaFacil" || !payload.dados || typeof payload.dados !== "object" || Array.isArray(payload.dados)) {
+      return { valido: false, erro: erroMsg };
+    }
+    var dados = payload.dados;
+    var algumaConhecida = false;
+    for (var i = 0; i < STORES_BACKUP.length; i++) {
+      var st = STORES_BACKUP[i];
+      if (Object.prototype.hasOwnProperty.call(dados, st)) {
+        algumaConhecida = true;
+        if (!Array.isArray(dados[st])) {
+          return { valido: false, erro: erroMsg };
+        }
+      }
+    }
+    if (!algumaConhecida) {
+      return { valido: false, erro: erroMsg };
+    }
+    return {
+      valido: true,
+      resumo: {
+        produtos: Array.isArray(dados.produtos) ? dados.produtos.length : 0,
+        clientes: Array.isArray(dados.clientes) ? dados.clientes.length : 0,
+        vendas: Array.isArray(dados.vendas) ? dados.vendas.length : 0,
+        fornecedores: Array.isArray(dados.fornecedores) ? dados.fornecedores.length : 0,
+        caixas: Array.isArray(dados.caixas) ? dados.caixas.length : 0
+      }
+    };
+  }
+
   MF.nucleo = {
     formatarMoeda: formatarMoeda,
     parseMoeda: parseMoeda,
@@ -423,6 +459,7 @@
     validarEAN: validarEAN,
     validarCNPJ: validarCNPJ,
     formatarCNPJ: formatarCNPJ,
+    validarBackupDados: validarBackupDados,
     calcularDigitoChaveNFe: calcularDigitoChaveNFe,
     montarPayloadFocusNFCe: montarPayloadFocusNFCe
   };
