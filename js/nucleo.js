@@ -372,6 +372,19 @@
     return payload;
   }
 
+  function validarEAN(codigo) {
+    var s = String(codigo || "").replace(/\D/g, "");
+    if ([8, 12, 13, 14].indexOf(s.length) === -1) return false;
+    var soma = 0;
+    var peso = 3;
+    for (var i = s.length - 2; i >= 0; i--) {
+      soma += Number(s[i]) * peso;
+      peso = peso === 3 ? 1 : 3;
+    }
+    var dv = (10 - (soma % 10)) % 10;
+    return dv === Number(s[s.length - 1]);
+  }
+
   MF.nucleo = {
     formatarMoeda: formatarMoeda,
     parseMoeda: parseMoeda,
@@ -387,6 +400,7 @@
     validarCFOP: validarCFOP,
     validarCSOSN: validarCSOSN,
     validarCPF: validarCPF,
+    validarEAN: validarEAN,
     calcularDigitoChaveNFe: calcularDigitoChaveNFe,
     montarPayloadFocusNFCe: montarPayloadFocusNFCe
   };

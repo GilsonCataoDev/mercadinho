@@ -108,10 +108,34 @@
     return "/api/fiscal/nfce/" + encodeURIComponent(ref) + "/xml";
   }
 
+  async function buscarEAN(codigo) {
+    var limpo = String(codigo || "").replace(/\D/g, "");
+    if (!limpo) {
+      return { encontrado: false, erro: "Informe um código de barras." };
+    }
+    try {
+      var resp = await fetch("/api/catalogo/ean/" + encodeURIComponent(limpo), { cache: "no-store" });
+      var data = await resp.json();
+      if (!resp.ok || !data.encontrado) {
+        return {
+          encontrado: false,
+          erro: data.erro || "Produto não encontrado nas bases consultadas."
+        };
+      }
+      return data;
+    } catch (err) {
+      return {
+        encontrado: false,
+        erro: "Serviço local offline para consulta de código de barras."
+      };
+    }
+  }
+
   MF.fiscal = {
     obterStatus: obterStatus,
     emitirVenda: emitirVenda,
     cancelarNota: cancelarNota,
-    urlXml: urlXml
+    urlXml: urlXml,
+    buscarEAN: buscarEAN
   };
 })();

@@ -114,7 +114,9 @@
       var editando = Boolean(prod && prod.id);
       var form = el("form", {});
 
-      var inCod = el("input", { type: "text", value: prod ? (prod.codigoBarras || "") : "", placeholder: "Ex.: 7890000001001" });
+      var inCod = el("input", { type: "text", id: "prod-codigo", value: prod ? (prod.codigoBarras || "") : "", placeholder: "Ex.: 7896102501605" });
+      var btnBuscarEan = el("button", { class: "btn btn-sm", id: "btn-buscar-ean", type: "button", style: "white-space:nowrap;min-height:42px;", text: "Buscar EAN" });
+      var statusEan = el("div", { id: "status-busca-ean", class: "muted", style: "font-size:0.8rem;margin-top:4px;" });
       var inNome = el("input", { type: "text", required: true, value: prod ? prod.nome : "" });
       var inCat = el("input", { type: "text", value: prod ? (prod.categoria || "") : "", placeholder: "Mercearia, Bebidas, Padaria..." });
       var selUn = el("select", {}, [
@@ -171,8 +173,64 @@
       inVenda.addEventListener("input", checarMargem);
       checarMargem();
 
+      async function executarBuscaEan() {
+        var cod = inCod.value.trim().replace(/\D/g, "");
+        if (cod.length < 8 || cod.length > 14) {
+          statusEan.className = "text-danger";
+          statusEan.textContent = "Informe um código de barras de 8 a 14 dígitos.";
+          return;
+        }
+        if (!MF.fiscal || !MF.fiscal.buscarEAN) return;
+
+        btnBuscarEan.disabled = true;
+        btnBuscarEan.textContent = "Buscando...";
+        statusEan.className = "muted";
+        statusEan.textContent = "Consultando catálogo local e bases online...";
+
+        var res = await MF.fiscal.buscarEAN(cod);
+        btnBuscarEan.disabled = false;
+        btnBuscarEan.textContent = "Buscar EAN";
+
+        if (!res.encontrado || !res.produto) {
+          statusEan.className = "text-warn";
+          statusEan.textContent = res.erro || "Não encontrado; preencha manualmente.";
+          return;
+        }
+
+        var p = res.produto;
+        inCod.value = p.codigoBarras || cod;
+        if (p.nome) inNome.value = p.nome;
+        if (p.categoria) inCat.value = p.categoria;
+        if (p.unidade) selUn.value = p.unidade;
+        if (p.ncm) inNcm.value = p.ncm;
+        if (p.cfop) inCfop.value = p.cfop;
+        if (p.csosn) selCsosn.value = p.csosn;
+        if (p.origem) selOrigem.value = p.origem;
+
+        statusEan.className = res.ncmEstimado ? "text-warn" : "text-ok";
+        statusEan.textContent = "Preenchido via " + res.fonte +
+          (res.ncmEstimado ? " — NCM sugerido; confira antes de emitir NFC-e." : " (NCM confirmado).");
+        MF.ui.toast("Dados preenchidos via " + res.fonte + "!", res.ncmEstimado ? "warn" : "ok");
+        inCusto.focus();
+      }
+
+      btnBuscarEan.addEventListener("click", executarBuscaEan);
+      inCod.addEventListener("keydown", function (e) {
+        if (e.key === "Enter") {
+          var dig = inCod.value.trim().replace(/\D/g, "");
+          if (dig.length >= 8 && dig.length <= 14) {
+            e.preventDefault();
+            executarBuscaEan();
+          }
+        }
+      });
+
       form.appendChild(el("div", { class: "grid-2" }, [
-        el("div", { class: "field" }, [el("label", { text: "Código de barras" }), inCod]),
+        el("div", { class: "field" }, [
+          el("label", { text: "Código de barras" }),
+          el("div", { style: "display:flex;gap:6px;align-items:center;" }, [inCod, btnBuscarEan]),
+          statusEan
+        ]),
         el("div", { class: "field" }, [el("label", { text: "Nome *" }), inNome])
       ]));
       form.appendChild(el("div", { class: "grid-2" }, [
