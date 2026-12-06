@@ -147,6 +147,8 @@
     var inNome = el("input", { type: "text", id: "cfg-nome", required: true, value: loja.nome || "Mercadinho do Bairro" });
     var inEnd = el("input", { type: "text", id: "cfg-end", value: loja.endereco || "", placeholder: "Rua Exemplo, 123 - Bairro" });
     var inCnpj = el("input", { type: "text", id: "cfg-cnpj", value: loja.cnpj || "", placeholder: "12.345.678/0001-99" });
+    var btnBuscarCnpjLoja = el("button", { class: "btn btn-sm", id: "btn-buscar-cnpj-loja", type: "button", style: "white-space:nowrap;min-height:42px;", text: "Buscar CNPJ" });
+    var statusCnpjLoja = el("div", { id: "status-busca-cnpj-loja", class: "muted", style: "font-size:0.8rem;margin-top:4px;" });
     var inIe = el("input", { type: "text", id: "cfg-ie", value: loja.inscricaoEstadual || "", placeholder: "Inscrição Estadual (números)" });
     var inUf = el("input", { type: "text", id: "cfg-uf", maxlength: "2", value: loja.uf || "SP" });
     var selRegime = el("select", { id: "cfg-regime" }, [
@@ -156,12 +158,47 @@
     var inTel = el("input", { type: "text", id: "cfg-tel", value: loja.telefone || "", placeholder: "(00) 0000-0000" });
     var chkNfce = el("input", { type: "checkbox", id: "cfg-nfce-padrao", style: "width:auto;min-height:auto;", checked: loja.emitirNFCePadrao !== false });
 
+    btnBuscarCnpjLoja.addEventListener("click", async function () {
+      var limpo = inCnpj.value.replace(/\D/g, "");
+      if (!MF.nucleo.validarCNPJ(limpo)) {
+        statusCnpjLoja.className = "text-danger";
+        statusCnpjLoja.textContent = "CNPJ inválido. Confira os 14 dígitos.";
+        return;
+      }
+      if (!MF.fiscal || !MF.fiscal.buscarCNPJ) return;
+      btnBuscarCnpjLoja.disabled = true;
+      btnBuscarCnpjLoja.textContent = "Buscando...";
+      statusCnpjLoja.className = "muted";
+      statusCnpjLoja.textContent = "Consultando Receita Federal...";
+      var res = await MF.fiscal.buscarCNPJ(limpo);
+      btnBuscarCnpjLoja.disabled = false;
+      btnBuscarCnpjLoja.textContent = "Buscar CNPJ";
+      if (!res.encontrado || !res.empresa) {
+        statusCnpjLoja.className = "text-warn";
+        statusCnpjLoja.textContent = res.erro || "CNPJ não encontrado.";
+        return;
+      }
+      var emp = res.empresa;
+      inCnpj.value = emp.cnpjFormatado || MF.nucleo.formatarCNPJ(limpo);
+      if (emp.nomeSugerido) inNome.value = emp.nomeSugerido;
+      if (emp.endereco) inEnd.value = emp.endereco;
+      if (emp.uf) inUf.value = emp.uf;
+      if (emp.telefone) inTel.value = emp.telefone;
+      statusCnpjLoja.className = (!emp.situacao || emp.situacao === "ATIVA") ? "text-ok" : "text-warn";
+      statusCnpjLoja.textContent = "Dados carregados via " + res.fonte + (emp.situacao ? (" (" + emp.situacao + ")") : "") + ".";
+      MF.ui.toast("Dados da loja preenchidos!", "ok");
+    });
+
     var formLoja = el("form", { class: "card", style: "max-width:640px;" }, [
       el("h3", { text: "Dados do Emitente (Cabeçalho, DANFE NFC-e e Cupom)" }),
       el("div", { class: "field" }, [el("label", { text: "Nome da Loja *" }), inNome]),
       el("div", { class: "field" }, [el("label", { text: "Endereço" }), inEnd]),
       el("div", { class: "grid-2" }, [
-        el("div", { class: "field" }, [el("label", { text: "CNPJ (obrigatório para NFC-e)" }), inCnpj]),
+        el("div", { class: "field" }, [
+          el("label", { text: "CNPJ (obrigatório para NFC-e)" }),
+          el("div", { style: "display:flex;gap:6px;align-items:center;" }, [inCnpj, btnBuscarCnpjLoja]),
+          statusCnpjLoja
+        ]),
         el("div", { class: "field" }, [el("label", { text: "Inscrição Estadual (IE)" }), inIe])
       ]),
       el("div", { class: "grid-3" }, [

@@ -385,6 +385,26 @@
     return dv === Number(s[s.length - 1]);
   }
 
+  function validarCNPJ(cnpj) {
+    var s = String(cnpj || "").replace(/\D/g, "");
+    if (!/^\d{14}$/.test(s)) return false;
+    if (/^(\d)\1{13}$/.test(s)) return false;
+    var calc = function (pesos) {
+      var soma = 0;
+      for (var i = 0; i < pesos.length; i++) soma += Number(s[i]) * pesos[i];
+      var r = soma % 11;
+      return r < 2 ? 0 : 11 - r;
+    };
+    if (calc([5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2]) !== Number(s[12])) return false;
+    return calc([6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2]) === Number(s[13]);
+  }
+
+  function formatarCNPJ(cnpj) {
+    var s = String(cnpj || "").replace(/\D/g, "");
+    if (s.length !== 14) return String(cnpj || "");
+    return s.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, "$1.$2.$3/$4-$5");
+  }
+
   MF.nucleo = {
     formatarMoeda: formatarMoeda,
     parseMoeda: parseMoeda,
@@ -401,6 +421,8 @@
     validarCSOSN: validarCSOSN,
     validarCPF: validarCPF,
     validarEAN: validarEAN,
+    validarCNPJ: validarCNPJ,
+    formatarCNPJ: formatarCNPJ,
     calcularDigitoChaveNFe: calcularDigitoChaveNFe,
     montarPayloadFocusNFCe: montarPayloadFocusNFCe
   };

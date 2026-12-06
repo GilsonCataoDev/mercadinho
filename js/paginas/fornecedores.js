@@ -21,18 +21,74 @@
 
     function abrirFormFornecedor(forn) {
       var editando = Boolean(forn && forn.id);
+      var inCnpj = el("input", { type: "text", id: "forn-cnpj", value: forn ? (forn.cnpj || "") : "", placeholder: "00.000.000/0001-00" });
+      var btnBuscarCnpj = el("button", { class: "btn btn-sm", id: "btn-buscar-cnpj-forn", type: "button", style: "white-space:nowrap;min-height:42px;", text: "Buscar CNPJ" });
+      var statusCnpj = el("div", { id: "status-busca-cnpj-forn", class: "muted", style: "font-size:0.8rem;margin-top:4px;" });
+
       var inNome = el("input", { type: "text", required: true, value: forn ? forn.nome : "" });
-      var inCnpj = el("input", { type: "text", value: forn ? (forn.cnpj || "") : "", placeholder: "00.000.000/0001-00" });
       var inTel = el("input", { type: "text", value: forn ? (forn.telefone || "") : "" });
+      var inEnd = el("input", { type: "text", value: forn ? (forn.endereco || "") : "", placeholder: "Rua, número, bairro, cidade/UF" });
       var inContato = el("input", { type: "text", value: forn ? (forn.contato || "") : "", placeholder: "Nome do vendedor/contato" });
 
+      async function executarBuscaCnpj() {
+        var limpo = inCnpj.value.replace(/\D/g, "");
+        if (!nucleo.validarCNPJ(limpo)) {
+          statusCnpj.className = "text-danger";
+          statusCnpj.textContent = "CNPJ inválido. Confira os 14 dígitos.";
+          return;
+        }
+        if (!MF.fiscal || !MF.fiscal.buscarCNPJ) return;
+
+        btnBuscarCnpj.disabled = true;
+        btnBuscarCnpj.textContent = "Buscando...";
+        statusCnpj.className = "muted";
+        statusCnpj.textContent = "Consultando dados na Receita Federal (BrasilAPI)...";
+
+        var res = await MF.fiscal.buscarCNPJ(limpo);
+        btnBuscarCnpj.disabled = false;
+        btnBuscarCnpj.textContent = "Buscar CNPJ";
+
+        if (!res.encontrado || !res.empresa) {
+          statusCnpj.className = "text-warn";
+          statusCnpj.textContent = res.erro || "CNPJ não encontrado; preencha manualmente.";
+          return;
+        }
+
+        var emp = res.empresa;
+        inCnpj.value = emp.cnpjFormatado || nucleo.formatarCNPJ(limpo);
+        inNome.value = emp.nomeSugerido || emp.razaoSocial || "";
+        if (emp.telefone) inTel.value = emp.telefone;
+        if (emp.endereco) inEnd.value = emp.endereco;
+
+        var ativa = !emp.situacao || emp.situacao === "ATIVA";
+        statusCnpj.className = ativa ? "text-ok" : "text-warn";
+        statusCnpj.textContent = "Preenchido via " + res.fonte +
+          (emp.situacao ? (" — Situação: " + emp.situacao) : "") +
+          (emp.razaoSocial && emp.nomeFantasia && emp.razaoSocial !== emp.nomeFantasia ? (" (" + emp.razaoSocial + ")") : "");
+        MF.ui.toast("Dados do fornecedor preenchidos via " + res.fonte + "!", ativa ? "ok" : "warn");
+        inContato.focus();
+      }
+
+      btnBuscarCnpj.addEventListener("click", executarBuscaCnpj);
+      inCnpj.addEventListener("keydown", function (e) {
+        if (e.key === "Enter" && inCnpj.value.replace(/\D/g, "").length === 14) {
+          e.preventDefault();
+          executarBuscaCnpj();
+        }
+      });
+
       var form = el("form", {}, [
+        el("div", { class: "field" }, [
+          el("label", { text: "CNPJ (digite e clique em Buscar para preencher automático)" }),
+          el("div", { style: "display:flex;gap:6px;align-items:center;" }, [inCnpj, btnBuscarCnpj]),
+          statusCnpj
+        ]),
         el("div", { class: "field" }, [el("label", { text: "Razão Social / Nome *" }), inNome]),
         el("div", { class: "grid-2" }, [
-          el("div", { class: "field" }, [el("label", { text: "CNPJ" }), inCnpj]),
-          el("div", { class: "field" }, [el("label", { text: "Telefone" }), inTel])
+          el("div", { class: "field" }, [el("label", { text: "Telefone" }), inTel]),
+          el("div", { class: "field" }, [el("label", { text: "Contato / Vendedor" }), inContato])
         ]),
-        el("div", { class: "field" }, [el("label", { text: "Contato" }), inContato]),
+        el("div", { class: "field" }, [el("label", { text: "Endereço" }), inEnd]),
         el("button", { class: "btn btn-primary", type: "submit", text: editando ? "Salvar" : "Cadastrar Fornecedor" })
       ]);
 
@@ -43,10 +99,16 @@
           MF.ui.toast("Informe o nome do fornecedor.", "danger");
           return;
         }
+        var cnpjLimpo = inCnpj.value.replace(/\D/g, "");
+        if (cnpjLimpo && !nucleo.validarCNPJ(cnpjLimpo)) {
+          MF.ui.toast("CNPJ inválido. Confira os dígitos ou deixe em branco.", "danger");
+          return;
+        }
         var reg = {
           nome: nome,
-          cnpj: inCnpj.value.trim(),
+          cnpj: cnpjLimpo ? nucleo.formatarCNPJ(cnpjLimpo) : "",
           telefone: inTel.value.trim(),
+          endereco: inEnd.value.trim(),
           contato: inContato.value.trim()
         };
         if (editando) reg.id = forn.id;
@@ -205,7 +267,10 @@
         var btnEd = el("button", { class: "btn btn-sm", type: "button", text: "Editar" });
         btnEd.addEventListener("click", function () { abrirFormFornecedor(f); });
         tbodyF.appendChild(el("tr", {}, [
-          el("td", {}, [el("strong", { text: f.nome })]),
+          el("td", {}, [
+            el("strong", { text: f.nome }),
+            f.endereco ? el("div", { class: "muted", text: f.endereco }) : null
+          ]),
           el("td", { text: f.cnpj || "-" }),
           el("td", { text: f.telefone || "-" }),
           el("td", { text: f.contato || "-" }),

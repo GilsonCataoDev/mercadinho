@@ -131,11 +131,35 @@
     }
   }
 
+  async function buscarCNPJ(cnpj) {
+    var limpo = String(cnpj || "").replace(/\D/g, "");
+    if (!limpo) {
+      return { encontrado: false, erro: "Informe um CNPJ." };
+    }
+    try {
+      var resp = await fetch("/api/catalogo/cnpj/" + encodeURIComponent(limpo), { cache: "no-store" });
+      var data = await resp.json();
+      if (!resp.ok || !data.encontrado) {
+        return {
+          encontrado: false,
+          erro: data.erro || "CNPJ não encontrado."
+        };
+      }
+      return data;
+    } catch (err) {
+      return {
+        encontrado: false,
+        erro: "Serviço local offline para consulta de CNPJ."
+      };
+    }
+  }
+
   MF.fiscal = {
     obterStatus: obterStatus,
     emitirVenda: emitirVenda,
     cancelarNota: cancelarNota,
     urlXml: urlXml,
-    buscarEAN: buscarEAN
+    buscarEAN: buscarEAN,
+    buscarCNPJ: buscarCNPJ
   };
 })();
