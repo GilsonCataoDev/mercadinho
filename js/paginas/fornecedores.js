@@ -11,11 +11,20 @@
     var produtos = await MF.db.listarAtivos("produtos");
     var entradas = await MF.db.listar("entradas");
 
+    var inpXml = el("input", {
+      type: "file",
+      accept: ".xml,text/xml",
+      id: "input-xml-nfe",
+      style: "display:none;"
+    });
+
     container.appendChild(el("div", { class: "page-header" }, [
       el("h2", { text: "Fornecedores e Entrada de Mercadorias" }),
       el("div", { style: "display:flex;gap:8px;flex-wrap:wrap;" }, [
         el("button", { class: "btn", id: "btn-novo-fornecedor", type: "button", text: "+ Novo Fornecedor" }),
-        el("button", { class: "btn btn-primary", id: "btn-nova-entrada", type: "button", text: "+ Nova Entrada" })
+        el("button", { class: "btn btn-primary", id: "btn-nova-entrada", type: "button", text: "+ Nova Entrada" }),
+        el("button", { class: "btn btn-accent", id: "btn-importar-xml", type: "button", text: "Importar XML (NF-e)" }),
+        inpXml
       ])
     ]));
 
@@ -325,10 +334,305 @@
     container.appendChild(cardForn);
     container.appendChild(cardEnt);
 
+    async function abrirConferenciaXML(parsed) {
+      var nota = parsed.nota;
+      var fornXml = parsed.fornecedor;
+      if (nota.chave && entradas.some(function (e) { return e.chaveAcesso === nota.chave; })) {
+        MF.ui.toast("Esta NF-e já foi importada antes (chave " + nota.chave + ").", "danger");
+        return;
+      }
+
+      var cnpjLimpo = String(fornXml.cnpjLimpo || "").replace(/\D/g, "");
+      var fornExist = cnpjLimpo
+        ? fornecedores.find(function (f) { return String(f.cnpj || "").replace(/\D/g, "") === cnpjLimpo; })
+        : null;
+      var convSalvas = (await MF.db.getConfig("conversoesFornecedor")) || {};
+      var margemPadrao = 35;
+
+      var linhas = parsed.itens.map(function (it) {
+        var prodExist = it.codigoBarras
+          ? produtos.find(function (p) { return p.codigoBarras === it.codigoBarras; })
+          : null;
+        var chaveConv = (cnpjLimpo || "semcnpj") + "::" + it.codigoFornecedor;
+        var fatorInicial = convSalvas[chaveConv] ? Number(convSalvas[chaveConv]) : it.fatorSugerido;
+        if (!fatorInicial || fatorInicial <= 0) fatorInicial = 1;
+
+        var qtdFinal = Number((it.qtdXml * fatorInicial).toFixed(3));
+        var custoUnit = qtdFinal > 0 ? Math.round(it.valorTotalItemCents / qtdFinal) : 0;
+        var vendaInicial = prodExist
+          ? prodExist.precoVendaCents
+          : MF.nfeXml.sugerirPrecoVenda(custoUnit, margemPadrao);
+
+        return {
+          orig: it,
+          chaveConv: chaveConv,
+          produtoIdExistente: prodExist ? String(prodExist.id) : "",
+          nome: prodExist ? prodExist.nome : it.nome,
+          fator: fatorInicial,
+          precoVendaStr: (vendaInicial / 100).toFixed(2).replace(".", ","),
+          vendaEditadaManual: false
+        };
+      });
+
+      var inMargem = el("input", { type: "number", id: "xml-margem", value: String(margemPadrao), min: "0", max: "500", style: "width:90px;min-height:36px;" });
+      var btnAplicarMargem = el("button", { class: "btn btn-sm", type: "button", text: "Aplicar margem nos novos" });
+      var tbodyWrap = el("tbody", {});
+
+      function calcularLinha(row) {
+        var f = Number(row.fator) || 1;
+        if (f <= 0) f = 1;
+        var qtdFinal = Number((row.orig.qtdXml * f).toFixed(3));
+        var custoUnit = qtdFinal > 0 ? Math.round(row.orig.valorTotalItemCents / qtdFinal) : 0;
+        var prodExist = row.produtoIdExistente
+          ? produtos.find(function (p) { return String(p.id) === row.produtoIdExistente; })
+          : null;
+        return {
+          fator: f,
+          qtdFinal: qtdFinal,
+          custoUnitCents: custoUnit,
+          prodExist: prodExist
+        };
+      }
+
+      function desenharTabelaXML() {
+        tbodyWrap.innerHTML = "";
+        linhas.forEach(function (row) {
+          var calc = calcularLinha(row);
+          var prodExist = calc.prodExist;
+
+          var selVinc = el("select", { style: "min-height:34px;font-size:0.82rem;margin-top:4px;" }, [
+            el("option", { value: "", text: "-- Cadastrar como novo --", selected: !row.produtoIdExistente })
+          ].concat(produtos.map(function (p) {
+            return el("option", {
+              value: String(p.id),
+              text: p.nome + " (" + p.unidade + ")",
+              selected: row.produtoIdExistente === String(p.id)
+            });
+          })));
+          selVinc.addEventListener("change", function () {
+            row.produtoIdExistente = selVinc.value;
+            var pSel = produtos.find(function (p) { return String(p.id) === row.produtoIdExistente; });
+            if (pSel) {
+              row.nome = pSel.nome;
+              row.precoVendaStr = (pSel.precoVendaCents / 100).toFixed(2).replace(".", ",");
+            } else {
+              row.nome = row.orig.nome;
+              row.precoVendaStr = (MF.nfeXml.sugerirPrecoVenda(calc.custoUnitCents, Number(inMargem.value) || 0) / 100).toFixed(2).replace(".", ",");
+            }
+            desenharTabelaXML();
+          });
+
+          var inNomeItem = el("input", { type: "text", value: row.nome, style: "min-height:34px;padding:4px 8px;font-size:0.86rem;" });
+          inNomeItem.addEventListener("input", function () { row.nome = inNomeItem.value; });
+
+          var infoEntradaEl = el("div", { style: "font-size:0.84rem;" });
+          function atualizarCelulaCusto() {
+            var c = calcularLinha(row);
+            infoEntradaEl.innerHTML = "";
+            infoEntradaEl.appendChild(el("div", {}, [
+              el("strong", { text: "+" + c.qtdFinal + " " + row.orig.unidadeSugerida }),
+              " | Custo: ",
+              el("strong", { text: nucleo.formatarMoeda(c.custoUnitCents) })
+            ]));
+            if (c.prodExist && c.prodExist.precoCustoCents > 0 && c.custoUnitCents > c.prodExist.precoCustoCents) {
+              infoEntradaEl.appendChild(el("div", {
+                class: "text-warn",
+                style: "font-size:0.78rem;",
+                text: "Custo subiu (era " + nucleo.formatarMoeda(c.prodExist.precoCustoCents) + ")"
+              }));
+            }
+          }
+
+          var inVenda = el("input", {
+            type: "text",
+            value: row.precoVendaStr,
+            style: "width:105px;min-height:34px;padding:4px 8px;font-weight:700;"
+          });
+          inVenda.addEventListener("input", function () {
+            row.precoVendaStr = inVenda.value;
+            row.vendaEditadaManual = true;
+          });
+
+          var inFator = el("input", {
+            type: "number",
+            step: "1",
+            min: "1",
+            value: String(row.fator),
+            style: "width:74px;min-height:34px;padding:4px 8px;"
+          });
+          inFator.addEventListener("input", function () {
+            var valF = parseFloat(inFator.value);
+            row.fator = (!isNaN(valF) && valF > 0) ? valF : 1;
+            atualizarCelulaCusto();
+            if (!row.produtoIdExistente && !row.vendaEditadaManual) {
+              var c2 = calcularLinha(row);
+              var sug = MF.nfeXml.sugerirPrecoVenda(c2.custoUnitCents, Number(inMargem.value) || 0);
+              row.precoVendaStr = (sug / 100).toFixed(2).replace(".", ",");
+              inVenda.value = row.precoVendaStr;
+            }
+          });
+
+          atualizarCelulaCusto();
+
+          tbodyWrap.appendChild(el("tr", {}, [
+            el("td", {}, [
+              el("span", {
+                class: "badge " + (prodExist ? "badge-warn" : "badge-ok"),
+                text: prodExist ? "Já existe" : "Novo"
+              }),
+              selVinc
+            ]),
+            el("td", {}, [
+              inNomeItem,
+              el("div", { class: "muted", style: "font-size:0.76rem;margin-top:3px;", text: (row.orig.codigoBarras || "SEM GTIN") + " | NCM " + (row.orig.ncm || "-") + " | " + row.orig.cfopSaida + "/" + row.orig.csosnSaida + (row.orig.temST ? " (ST)" : "") })
+            ]),
+            el("td", { text: row.orig.qtdXml + " " + row.orig.unidadeXml + " (" + nucleo.formatarMoeda(row.orig.valorTotalItemCents) + ")" }),
+            el("td", {}, [inFator]),
+            el("td", {}, [infoEntradaEl]),
+            el("td", {}, [inVenda])
+          ]));
+        });
+      }
+
+      btnAplicarMargem.addEventListener("click", function () {
+        var m = Number(inMargem.value) || 0;
+        linhas.forEach(function (row) {
+          if (!row.produtoIdExistente) {
+            var c = calcularLinha(row);
+            row.precoVendaStr = (MF.nfeXml.sugerirPrecoVenda(c.custoUnitCents, m) / 100).toFixed(2).replace(".", ",");
+            row.vendaEditadaManual = false;
+          }
+        });
+        desenharTabelaXML();
+      });
+
+      var btnConfirmarXml = el("button", {
+        class: "btn btn-primary",
+        id: "btn-confirmar-xml",
+        type: "button",
+        text: "Confirmar Importação (" + linhas.length + " itens)"
+      });
+
+      btnConfirmarXml.addEventListener("click", async function () {
+        var itensConfirmados = [];
+        var conversoesSalvar = {};
+        for (var i = 0; i < linhas.length; i++) {
+          var r = linhas[i];
+          var calc = calcularLinha(r);
+          var vendaCents = nucleo.parseMoeda(r.precoVendaStr);
+          if (!r.nome.trim()) {
+            MF.ui.toast("Informe o nome de todos os itens.", "danger");
+            return;
+          }
+          if (vendaCents <= 0) {
+            MF.ui.toast('Informe um preço de venda maior que zero para "' + r.nome + '".', "danger");
+            return;
+          }
+          if (calc.fator > 1) {
+            conversoesSalvar[r.chaveConv] = calc.fator;
+          }
+          itensConfirmados.push({
+            produtoIdExistente: r.produtoIdExistente ? Number(r.produtoIdExistente) : null,
+            codigoBarras: r.orig.codigoBarras,
+            nome: r.nome.trim(),
+            categoria: r.orig.categoriaSugerida,
+            unidade: r.orig.unidadeSugerida,
+            qtdFinal: calc.qtdFinal,
+            custoUnitCents: calc.custoUnitCents,
+            precoVendaCents: vendaCents,
+            ncm: r.orig.ncm,
+            cfop: r.orig.cfopSaida,
+            csosn: r.orig.csosnSaida,
+            origem: r.orig.origem
+          });
+        }
+
+        btnConfirmarXml.disabled = true;
+        btnConfirmarXml.textContent = "Importando...";
+        try {
+          var resImp = await MF.db.importarNFeConfirmada({
+            nota: nota,
+            fornecedor: fornXml,
+            itensConfirmados: itensConfirmados,
+            conversoesSalvar: conversoesSalvar
+          });
+          MF.ui.fecharModal();
+          MF.ui.toast(
+            "NF-e #" + (nota.numero || resImp.entradaId) + " importada! " +
+            resImp.novosProdutos + " novo(s), " + resImp.atualizados + " atualizado(s).",
+            "ok"
+          );
+          await MF.app.navegar();
+        } catch (err) {
+          btnConfirmarXml.disabled = false;
+          btnConfirmarXml.textContent = "Confirmar Importação (" + linhas.length + " itens)";
+          MF.ui.toast(err.message || "Erro ao importar NF-e.", "danger");
+        }
+      });
+
+      var resumoTopo = el("div", { class: "card", style: "background:var(--surface-alt);margin-bottom:12px;" }, [
+        el("div", { style: "display:flex;justify-content:space-between;flex-wrap:wrap;gap:10px;align-items:center;" }, [
+          el("div", {}, [
+            el("div", {}, [
+              el("strong", { text: "Fornecedor: " + fornXml.nome }),
+              " ",
+              el("span", { class: "badge " + (fornExist ? "badge-warn" : "badge-ok"), text: fornExist ? "Já cadastrado" : "Novo fornecedor" })
+            ]),
+            el("div", { class: "muted", text: "CNPJ: " + (fornXml.cnpj || "-") + " | NF-e nº " + (nota.numero || "-") + " Série " + (nota.serie || "1") + " | Total: " + nucleo.formatarMoeda(nota.totalCents) })
+          ]),
+          el("div", { style: "display:flex;gap:8px;align-items:center;" }, [
+            el("span", { class: "muted", text: "Margem novos (%):" }),
+            inMargem,
+            btnAplicarMargem
+          ])
+        ])
+      ]);
+
+      desenharTabelaXML();
+
+      MF.ui.abrirModal("Conferência de NF-e Importada (XML)", el("div", {}, [
+        resumoTopo,
+        el("div", { class: "table-wrap", style: "max-height:52vh;overflow-y:auto;margin-bottom:12px;" }, [
+          el("table", {}, [
+            el("thead", {}, [
+              el("tr", {}, [
+                el("th", { text: "Situação" }),
+                el("th", { text: "Produto / Fiscal" }),
+                el("th", { text: "Na Nota" }),
+                el("th", { text: "Un/Emb" }),
+                el("th", { text: "Entrada & Custo" }),
+                el("th", { text: "Preço Venda (R$)" })
+              ])
+            ]),
+            tbodyWrap
+          ])
+        ]),
+        el("div", { style: "display:flex;justify-content:flex-end;gap:8px;" }, [btnConfirmarXml])
+      ]), "modal-wide");
+    }
+
     document.getElementById("btn-novo-fornecedor").addEventListener("click", function () {
       abrirFormFornecedor(null);
     });
     document.getElementById("btn-nova-entrada").addEventListener("click", abrirModalEntrada);
+    document.getElementById("btn-importar-xml").addEventListener("click", function () {
+      inpXml.click();
+    });
+    inpXml.addEventListener("change", function (e) {
+      var file = e.target.files && e.target.files[0];
+      if (!file) return;
+      var reader = new FileReader();
+      reader.onload = async function () {
+        try {
+          var parsed = MF.nfeXml.parseNFeXML(String(reader.result));
+          await abrirConferenciaXML(parsed);
+        } catch (err) {
+          MF.ui.toast(err.message || "Falha ao ler arquivo XML.", "danger");
+        }
+      };
+      reader.readAsText(file, "UTF-8");
+      inpXml.value = "";
+    });
   }
 
   MF.paginas.fornecedores = { render: render };

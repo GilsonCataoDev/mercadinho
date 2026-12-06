@@ -432,6 +432,10 @@ th {
   box-shadow: var(--shadow);
 }
 
+.modal-card.modal-wide {
+  max-width: 1020px;
+}
+
 .modal-head {
   display: flex;
   justify-content: space-between;

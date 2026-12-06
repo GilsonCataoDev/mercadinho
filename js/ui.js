@@ -43,7 +43,7 @@
     if (root) root.innerHTML = "";
   }
 
-  function abrirModal(titulo, corpoNode) {
+  function abrirModal(titulo, corpoNode, extraClass) {
     var root = document.getElementById("modal-root");
     if (!root) return;
     root.innerHTML = "";
@@ -51,7 +51,8 @@
     var btnFechar = el("button", { class: "btn btn-sm", type: "button", text: "Fechar (Esc)" });
     btnFechar.addEventListener("click", fecharModal);
 
-    var card = el("div", { class: "modal-card" }, [
+    var cardClass = "modal-card" + (extraClass ? (" " + extraClass) : "");
+    var card = el("div", { class: cardClass }, [
       el("div", { class: "modal-head" }, [
         el("h3", { text: titulo }),
         btnFechar

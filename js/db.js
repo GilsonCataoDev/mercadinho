@@ -297,6 +297,115 @@
     });
   }
 
+  async function importarNFeConfirmada(dados) {
+    var nota = dados.nota || {};
+    var forn = dados.fornecedor || {};
+    var itens = dados.itensConfirmados || [];
+    var convNovas = dados.conversoesSalvar || {};
+
+    var entradasExist = await listar("entradas");
+    if (nota.chave && entradasExist.some(function (e) { return e.chaveAcesso === nota.chave; })) {
+      throw new Error("Esta NF-e já foi importada anteriormente (chave duplicada).");
+    }
+
+    var fornecedores = await listar("fornecedores");
+    var cnpjLimpo = String(forn.cnpjLimpo || forn.cnpj || "").replace(/\D/g, "");
+    var fornExist = cnpjLimpo
+      ? fornecedores.find(function (f) { return String(f.cnpj || "").replace(/\D/g, "") === cnpjLimpo; })
+      : null;
+
+    var fornecedorId = null;
+    var fornecedorCriado = false;
+    if (fornExist) {
+      fornecedorId = fornExist.id;
+    } else {
+      fornecedorId = await adicionar("fornecedores", {
+        nome: forn.nome || forn.razaoSocial || "Fornecedor XML",
+        cnpj: forn.cnpj || "",
+        telefone: forn.telefone || "",
+        endereco: forn.endereco || "",
+        contato: ""
+      });
+      fornecedorCriado = true;
+    }
+
+    var novosProdutos = 0;
+    var atualizados = 0;
+    var itensEntrada = [];
+
+    for (var i = 0; i < itens.length; i++) {
+      var it = itens[i];
+      var prodId = it.produtoIdExistente ? Number(it.produtoIdExistente) : null;
+      if (prodId) {
+        var existente = await obter("produtos", prodId);
+        if (existente) {
+          existente.estoque = Number((Number(existente.estoque || 0) + Number(it.qtdFinal || 0)).toFixed(3));
+          existente.precoCustoCents = it.custoUnitCents;
+          if (it.precoVendaCents > 0) existente.precoVendaCents = it.precoVendaCents;
+          if (!existente.ncm && it.ncm) existente.ncm = it.ncm;
+          if (!existente.cfop && it.cfop) existente.cfop = it.cfop;
+          if (!existente.csosn && it.csosn) existente.csosn = it.csosn;
+          if (!existente.fornecedorId && fornecedorId) existente.fornecedorId = fornecedorId;
+          existente.ativo = true;
+          await salvar("produtos", existente);
+          atualizados++;
+        } else {
+          prodId = null;
+        }
+      }
+
+      if (!prodId) {
+        prodId = await adicionar("produtos", {
+          codigoBarras: it.codigoBarras || "",
+          nome: it.nome,
+          categoria: it.categoria || "Mercearia",
+          unidade: it.unidade || "un",
+          precoCustoCents: it.custoUnitCents,
+          precoVendaCents: it.precoVendaCents,
+          estoque: Number((Number(it.qtdFinal || 0)).toFixed(3)),
+          estoqueMinimo: 5,
+          validade: "",
+          ncm: it.ncm || "",
+          cfop: it.cfop || "5102",
+          csosn: it.csosn || "102",
+          origem: it.origem || "0",
+          fornecedorId: fornecedorId,
+          ativo: true
+        });
+        novosProdutos++;
+      }
+
+      itensEntrada.push({
+        produtoId: prodId,
+        qtd: it.qtdFinal,
+        custoCents: it.custoUnitCents
+      });
+    }
+
+    var entradaId = await adicionar("entradas", {
+      fornecedorId: fornecedorId,
+      data: new Date().toISOString(),
+      itens: itensEntrada,
+      totalCents: nota.totalCents || 0,
+      numeroNota: nota.numero || "",
+      chaveAcesso: nota.chave || "",
+      origem: "xml"
+    });
+
+    if (Object.keys(convNovas).length > 0) {
+      var convAtual = (await getConfig("conversoesFornecedor")) || {};
+      Object.assign(convAtual, convNovas);
+      await setConfig("conversoesFornecedor", convAtual);
+    }
+
+    return {
+      entradaId: entradaId,
+      fornecedorCriado: fornecedorCriado,
+      novosProdutos: novosProdutos,
+      atualizados: atualizados
+    };
+  }
+
   MF.db = {
     abrir: abrir,
     listar: listar,
@@ -312,6 +421,7 @@
     registrarVenda: registrarVenda,
     cancelarVenda: cancelarVenda,
     registrarEntrada: registrarEntrada,
-    registrarPagamentoFiado: registrarPagamentoFiado
+    registrarPagamentoFiado: registrarPagamentoFiado,
+    importarNFeConfirmada: importarNFeConfirmada
   };
 })();
